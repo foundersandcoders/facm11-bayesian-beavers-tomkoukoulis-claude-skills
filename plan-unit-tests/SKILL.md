@@ -15,7 +15,7 @@ This skill **only plans**. Do not create test files, test configuration, mocks, 
 
 - **Repository path.** Default: the current working directory. If the user names another path, use that.
 - **Scope.** Which packages, directories, or languages to plan. If the user does not say, and the repo has more than one language or more than one package, ask which to include before step 2. Do not plan the whole repo by default.
-- **Output path.** Default: `~/unit-test-plans/<repo-name>-unit-test-plan.md`, outside the repository, so the plan does not add an untracked file to the project. Write inside the repository only if the user asks for a path there. Create the directory if needed. Never overwrite an existing file without asking. If the target exists, ask whether to replace it or use a new name.
+- **Output path.** Default: `unit-test-plan.md` at the repository root. If the user names another path, use that. Never overwrite an existing file without asking. If the default exists, ask whether to replace it or use a new name.
 
 ## Workflow
 
@@ -134,7 +134,6 @@ Fix any gaps you find.
 
 - Never create or modify test files, mocks, fixtures, or config. Only write the plan file.
 - Never run tests, install packages, or make network calls to the services being planned for.
-- Never write the plan inside the repository unless the user asks for that path.
 - Never overwrite an existing file without asking.
 - Never copy secrets, keys, or tokens from the repository into the plan. Refer to them by variable name only.
 - Do not change source code.
