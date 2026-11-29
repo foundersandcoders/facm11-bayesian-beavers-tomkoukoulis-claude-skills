@@ -15,6 +15,7 @@ This skill **only plans**. Do not create test files, test configuration, mocks, 
 
 - **Repository path.** Default: the current working directory. If the user names another path, use that.
 - **Scope.** Which packages, directories, or languages to plan. If the user does not say, and the repo has more than one language or more than one package, ask which to include before step 2. Do not plan the whole repo by default.
+- **Unattended runs.** If the run is in the background and you cannot ask, choose the scope yourself. Pick the main application packages in the primary language, and exclude other languages and packages that are only tooling or deployment. Name the choice and the excluded packages at the top of the plan's Summary, and list the exclusions under Out of scope. Say so in the final report.
 - **Output path.** Default: `unit-test-plan.md` at the repository root. If the user names another path, use that. Never overwrite an existing file without asking. If the default exists, ask whether to replace it or use a new name.
 
 ## Workflow
@@ -34,6 +35,11 @@ This skill **only plans**. Do not create test files, test configuration, mocks, 
 - Trace dependencies: which modules import which, and which ones depend on the outside world.
 - For a large scope (roughly 20 or more modules), split the reading by package and run one Explore subagent per package with a narrow brief: the file list, the units to report, and what to return (signatures, external calls, error branches). Keep only the summaries in context.
 - Any unit you could not read is marked **unverified** in its rows and listed under Open questions. Never present an unread unit as checked.
+- Label each unit's rows by how they were established:
+  - **verified**: you read the code yourself.
+  - **reported**: the facts came from a subagent's summary and you did not re-read the code.
+  - **unverified**: you did not read the unit and no summary covers it.
+  Use "verified" only for rows you checked yourself. A subagent summary is a report, not a check. Rows marked "reported" must be listed under Open questions with a note to spot-check them before tests are written from them.
 
 ### 3. Find external calls to mock
 
@@ -124,6 +130,8 @@ Before reporting, check that the plan:
 - Has no file that the plan would need to create but has not named.
 - Contains no real secrets, tokens, or personal data copied from the repository.
 - Marks every unit not read in step 2 as **unverified**, and lists each one under Open questions.
+- Labels every unit as verified, reported, or unverified, and uses "verified" only for code the agent read itself. Lists every "reported" unit under Open questions.
+- If the scope was chosen without asking, says so in the Summary and lists the excluded packages under Out of scope.
 - Keeps the excluded integration or network tests out of the unit plan, and lists them under Out of scope.
 - Gives every module section and every order-table row both a priority and an effort, with the same values.
 - Sorts the order table by the Total key, then priority, and places any layer before the layers that use it.
