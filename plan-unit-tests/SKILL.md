@@ -14,6 +14,8 @@ This skill **only plans**. Do not create test files, test configuration, mocks, 
 ## Inputs
 
 - **Repository path.** Default: the current working directory. If the user names another path, use that.
+- **Scope.** Which packages, directories, or languages to plan. If the user does not say, and the repo has more than one language or more than one package, ask which to include before step 2. Do not plan the whole repo by default.
+- **Unattended runs.** If the run is in the background and you cannot ask, choose the scope yourself. Pick the main application packages in the primary language, and exclude other languages and packages that are only tooling or deployment. Name the choice and the excluded packages at the top of the plan's Summary, and list the exclusions under Out of scope. Say so in the final report.
 - **Output path.** Default: `unit-test-plan.md` at the repository root. If the user names another path, use that. Never overwrite an existing file without asking. If the default exists, ask whether to replace it or use a new name.
 
 ## Workflow
@@ -23,12 +25,21 @@ This skill **only plans**. Do not create test files, test configuration, mocks, 
 - Check that the path is a directory and contains source code.
 - Note the language(s), package manager, and any existing test framework and test directory. Read the manifest files (for example `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `pom.xml`) and any existing test config.
 - Check for existing tests. Record their location, framework, and style so the plan follows them.
+- Read the test configuration: test paths (for example `testpaths`), pytest markers or test tags, async mode, and fixtures. Note any test path the config does not cover, such as a package with tests the runner never picks up.
+- Find tests marked as integration, end-to-end, or network-dependent. Record them as excluded from unit tests, and do not plan them as unit tests.
 
 ### 2. Map the source
 
-- List the source files, skipping vendored, generated, build, and dependency directories (`node_modules`, `vendor`, `dist`, `build`, `target`, `.git`, `.venv`, and similar).
-- For each module, record its exported functions, classes, and public methods, and what each one does.
+- List the source files in scope, skipping vendored, generated, build, and dependency directories (`node_modules`, `vendor`, `dist`, `build`, `target`, `.git`, `.venv`, and similar).
+- Read the source of every unit in scope before writing any row for it. Record its exported functions, classes, and public methods, and what each one does.
 - Trace dependencies: which modules import which, and which ones depend on the outside world.
+- For a large scope (roughly 20 or more modules), split the reading by package and run one Explore subagent per package with a narrow brief: the file list, the units to report, and what to return (signatures, external calls, error branches). Keep only the summaries in context.
+- Any unit you could not read is marked **unverified** in its rows and listed under Open questions. Never present an unread unit as checked.
+- Label each unit's rows by how they were established:
+  - **verified**: you read the code yourself.
+  - **reported**: the facts came from a subagent's summary and you did not re-read the code.
+  - **unverified**: you did not read the unit and no summary covers it.
+  Use "verified" only for rows you checked yourself. A subagent summary is a report, not a check. Rows marked "reported" must be listed under Open questions with a note to spot-check them before tests are written from them.
 
 ### 3. Find external calls to mock
 
@@ -51,6 +62,8 @@ For each one, record:
 For each unit (function, class, or module), decide:
 
 - **Priority:** high (business logic, data transforms, security checks, money, auth), medium (orchestration, validation), or low (thin wrappers, config, trivial getters).
+- **Effort:** an estimate of the work to write the tests, not the code. Low (pure logic, no mocks, or an existing test file to extend), Medium (one fake or patched seam, or several cases needing computed expected values), or High (several seams to patch, stateful or transactional behaviour, or no existing tests to follow). State the estimate for each module.
+- **Order key:** priority and effort count equally. Score priority as High 0, Medium 1, Low 2, and effort as Low 0, Medium 1, High 2. The total is the order key: lowest first.
 - **Cases:** the normal path, boundary values, empty and null inputs, invalid input, each error branch, and each external call's failure modes (timeout, 4xx, 5xx, malformed response).
 - **Mocks needed:** list them by the names from step 3.
 - **Skip reason**, if the unit should not be unit-tested (for example, it is only a framework entry point or is covered only by integration tests).
@@ -87,7 +100,8 @@ Use this structure:
 ## Test plan by module
 
 ### <module path>
-**Priority:** high | medium | low
+**Effort:** Low | Medium | High
+**Priority:** High | Medium | Low
 
 | Unit | Case | Input | Expected result | Mocks |
 |------|------|-------|-----------------|-------|
@@ -102,7 +116,9 @@ Use this structure:
 - (Each item needs a human decision before the test is written.)
 
 ## Suggested order of work
-1. (Start with high-priority, low-dependency units.)
+Use a table with columns: #, Package and file, Work, Priority, Effort, Total.
+Sort rows by Total, lowest first. Within the same Total, order by Priority (High first), then group by package and file.
+A layer that others build on goes before the layers that use it, for example a store before the routes that call it. This orders the work only. Each test still runs on its own and does not depend on any other test.
 ```
 
 ### 6. Check the plan
@@ -113,12 +129,18 @@ Before reporting, check that the plan:
 - Has at least one case for each error branch of each unit in scope.
 - Has no file that the plan would need to create but has not named.
 - Contains no real secrets, tokens, or personal data copied from the repository.
+- Marks every unit not read in step 2 as **unverified**, and lists each one under Open questions.
+- Labels every unit as verified, reported, or unverified, and uses "verified" only for code the agent read itself. Lists every "reported" unit under Open questions.
+- If the scope was chosen without asking, says so in the Summary and lists the excluded packages under Out of scope.
+- Keeps the excluded integration or network tests out of the unit plan, and lists them under Out of scope.
+- Gives every module section and every order-table row both a priority and an effort, with the same values.
+- Sorts the order table by the Total key, then priority, and places any layer before the layers that use it.
 
 Fix any gaps you find.
 
 ### 7. Display and report
 
-- Print the full plan in the chat so the user can read it without opening the file.
+- Do not print the full plan in the chat. It is too long to read there. Give a short summary instead: module count, unit count, the top few order-table rows, and the output path.
 - Report the output path.
 - State what was checked in step 6.
 - List any open questions.
