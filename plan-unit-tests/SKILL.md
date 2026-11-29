@@ -1,0 +1,143 @@
+---
+name: plan-unit-tests
+description: Read a software source code repository and produce a human-readable unit testing plan, with every external API call mocked, saved to a local file as instructions for an AI agent. Plans only; does not write the test suite. Use when asked to plan, outline, or design unit tests for a codebase.
+---
+
+# Plan Unit Tests
+
+## Objective
+
+Read a source code repository and write a unit testing plan that another AI agent can follow to build the test suite later. The plan must be easy for a human to read and review.
+
+This skill **only plans**. Do not create test files, test configuration, mocks, fixtures, or dependencies. Do not run the test suite. The one file you write is the plan.
+
+## Inputs
+
+- **Repository path.** Default: the current working directory. If the user names another path, use that.
+- **Output path.** Default: `unit-test-plan.md` at the repository root. If the user names another path, use that. Never overwrite an existing file without asking. If the default exists, ask whether to replace it or use a new name.
+
+## Workflow
+
+### 1. Confirm the repository
+
+- Check that the path is a directory and contains source code.
+- Note the language(s), package manager, and any existing test framework and test directory. Read the manifest files (for example `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `pom.xml`) and any existing test config.
+- Check for existing tests. Record their location, framework, and style so the plan follows them.
+
+### 2. Map the source
+
+- List the source files, skipping vendored, generated, build, and dependency directories (`node_modules`, `vendor`, `dist`, `build`, `target`, `.git`, `.venv`, and similar).
+- For each module, record its exported functions, classes, and public methods, and what each one does.
+- Trace dependencies: which modules import which, and which ones depend on the outside world.
+
+### 3. Find external calls to mock
+
+Search for anything that leaves the process or depends on the environment:
+
+- HTTP and API clients (`fetch`, `axios`, `requests`, `http`, `httpx`, generated SDK clients).
+- Database and cache clients, message queues, and cloud SDKs (S3, email, payment, auth providers).
+- Filesystem, network sockets, system clock, random numbers, environment variables, and child processes.
+- Any third-party service named in config files, environment variable names, or documentation.
+
+For each one, record:
+
+- Where it is called (file and function).
+- What it is (for example "Stripe charge API", "users table in Postgres").
+- What the code expects back: the success shape and the error shapes.
+- The mock strategy: stub the client, use a recorded fixture, or inject a fake through the constructor or a parameter.
+
+### 4. Decide what to test
+
+For each unit (function, class, or module), decide:
+
+- **Priority:** high (business logic, data transforms, security checks, money, auth), medium (orchestration, validation), or low (thin wrappers, config, trivial getters).
+- **Cases:** the normal path, boundary values, empty and null inputs, invalid input, each error branch, and each external call's failure modes (timeout, 4xx, 5xx, malformed response).
+- **Mocks needed:** list them by the names from step 3.
+- **Skip reason**, if the unit should not be unit-tested (for example, it is only a framework entry point or is covered only by integration tests).
+
+Do not invent behaviour. If the code's intent is unclear, write an explicit "Open question" for a human instead of guessing.
+
+### 5. Write the plan
+
+Save the plan to the output path with the structure below. Write for a human reader first, and for an AI agent second. Use plain language and short sentences. Prefer tables for lists of cases and mocks.
+
+Use this structure:
+
+```markdown
+# Unit Test Plan: <project name>
+
+## Summary
+- Languages and frameworks:
+- Existing tests:
+- Units in scope:
+- Units out of scope:
+- Overall approach (one paragraph):
+
+## Ground rules for the agent
+- Plan only was written here. Build the test suite from this plan.
+- Follow the existing test framework and conventions listed above.
+- Do not call real external services. Every mock listed below must be used.
+- Keep each test independent. Do not share state between tests.
+- Do not change source code to make tests pass. If a test reveals a bug, report it.
+
+## Mocking plan
+| Mock | Used by | Replaces | Strategy | Fixtures needed |
+|------|---------|----------|----------|-----------------|
+
+## Test plan by module
+
+### <module path>
+**Priority:** high | medium | low
+
+| Unit | Case | Input | Expected result | Mocks |
+|------|------|-------|-----------------|-------|
+
+(Repeat for each module in scope.)
+
+## Out of scope
+| Unit or module | Reason |
+|----------------|--------|
+
+## Open questions
+- (Each item needs a human decision before the test is written.)
+
+## Suggested order of work
+1. (Start with high-priority, low-dependency units.)
+```
+
+### 6. Check the plan
+
+Before reporting, check that the plan:
+
+- Lists every external call found in step 3 under the mocking plan, or explains why it is not mocked.
+- Has at least one case for each error branch of each unit in scope.
+- Has no file that the plan would need to create but has not named.
+- Contains no real secrets, tokens, or personal data copied from the repository.
+
+Fix any gaps you find.
+
+### 7. Display and report
+
+- Print the full plan in the chat so the user can read it without opening the file.
+- Report the output path.
+- State what was checked in step 6.
+- List any open questions.
+
+## Safety Rules
+
+- Never create or modify test files, mocks, fixtures, or config. Only write the plan file.
+- Never run tests, install packages, or make network calls to the services being planned for.
+- Never overwrite an existing file without asking.
+- Never copy secrets, keys, or tokens from the repository into the plan. Refer to them by variable name only.
+- Do not change source code.
+
+## Final Report
+
+Summarise:
+
+- Repository and language(s) read
+- Units in scope and out of scope
+- External calls found and how each is mocked
+- Output file path
+- Open questions for a human
+- Checks run on the plan
