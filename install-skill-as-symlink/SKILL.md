@@ -16,22 +16,22 @@ Make Skills from the central Git repository available to Claude Code through sym
 
 ## Workflow
 
-1. Inspect
+### 1. Inspect
 
 - Check that the source repository exists and is accessible.
 - Inspect its immediate subdirectories.
 - A valid Skill must be a directory containing a SKILL.md file.
 - Do not treat hidden directories or the .git directory as Skills.
 
-2. Report current status
+### 2. Report current status
 
-- Display three sections:
+Display three sections:
 
-  Available Skills: Skills present in the source repository that are not yet installed.
-  Installed Skills: Skills already correctly symlinked to their corresponding source directories.
-  Installed Orphan Skills: Skills present in ~/.claude/skills/ that are not represented by a valid Skill in the source repository. Include their symlink targets or indicate whether they are regular directories or files.
+- **Available Skills**: Skills present in the source repository that are not yet installed.
+- **Installed Skills**: Skills already correctly symlinked to their corresponding source directories.
+- **Installed Orphan Skills**: Skills present in ~/.claude/skills/ that are not represented by a valid Skill in the source repository. Include their symlink targets or indicate whether they are regular directories or files.
 
-3. Determine what to install
+### 3. Determine what to install
 
 - If the user specifies a Skill, select only that Skill.
 - If the user requests all Skills, select all valid Skills that are not already installed.
@@ -40,52 +40,35 @@ Make Skills from the central Git repository available to Claude Code through sym
 - Before asking for confirmation, show the selected Skills and their source and destination paths.
 - When the user requests all Skills, ask for confirmation once for the entire operation, not individually.
 
-4. Install
+### 4. Install
 
-- Create ~/.claude/skills/ if it does not exist.
+- Create ~/.claude/skills/ if it does not exist, and report that.
+- For each confirmed Skill, create a symlink using the Skill directory name.
+- Use absolute symlink targets, expanding ~ to the actual home directory.
+- Skip Skills that are already correctly installed, and report that.
+- If a destination exists but points elsewhere, report the conflict and do not modify it.
 
-  For each confirmed Skill:
+### 5. Verify
 
-  - Create a symlink using the Skill directory name.
-  - Use absolute symlink targets, expanding ~ to the actual home directory.
-  - Never overwrite existing files, directories or symlinks.
-  - Skip Skills that are already correctly installed.
-  - If a destination exists but points elsewhere, report the conflict and do not modify it.
-
-
-5. Verify
-
-Check that each created symlink exists.
-Check that each symlink resolves to its intended source directory.
-Confirm that the target contains a SKILL.md file.
-Report any failures.
-
-- Create symlinks using the Skill directory name.
-- Verify that every created symlink resolves to the correct source directory.
+- Verify that each created symlink exists, resolves to its intended source directory, and that directory contains a SKILL.md file.
+- Report any failures.
 
 ## Safety Rules
 
-- Never overwrite existing files, directories, or symlinks.
-- If a symlink already points to the correct source, report that it is already installed.
-- If a destination exists but points elsewhere, report the conflict and ask before changing it.
+- Never overwrite existing files, directories or symlinks.
 - Never delete or modify source Skills.
+- Never delete orphaned Skills automatically.
 - Never create symlinks for directories without a SKILL.md.
-- Do not install the central repository itself as a Skill.
-
-## Implementation
-
-- Use absolute paths when creating symlinks.
-
-  Example:
-
-  ln -s ~/projects/facm11-bayesian-beavers-tomkoukoulis-claude-skills/install-skill-as-symlink ~/.claude/skills/install-skill-as-symlink
+- Never install the central repository itself as a Skill.
+- Never resolve conflicts by making assumptions. Ask the user first.
 
 ## Final Report
 
-- Summarise:
+Summarise:
 
-  - Skills discovered
-  - Skills installed
-  - Skills already installed
-  - Conflicts or errors
-  - Verification results
+- Skills discovered
+- Skills installed
+- Skills already installed
+- Installed orphan Skills.
+- Conflicts or errors
+- Verification results
