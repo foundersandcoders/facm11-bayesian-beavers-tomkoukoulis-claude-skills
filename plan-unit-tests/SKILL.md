@@ -56,6 +56,8 @@ For each one, record:
 For each unit (function, class, or module), decide:
 
 - **Priority:** high (business logic, data transforms, security checks, money, auth), medium (orchestration, validation), or low (thin wrappers, config, trivial getters).
+- **Effort:** an estimate of the work to write the tests, not the code. Low (pure logic, no mocks, or an existing test file to extend), Medium (one fake or patched seam, or several cases needing computed expected values), or High (several seams to patch, stateful or transactional behaviour, or no existing tests to follow). State the estimate for each module.
+- **Order key:** priority and effort count equally. Score priority as High 0, Medium 1, Low 2, and effort as Low 0, Medium 1, High 2. The total is the order key: lowest first.
 - **Cases:** the normal path, boundary values, empty and null inputs, invalid input, each error branch, and each external call's failure modes (timeout, 4xx, 5xx, malformed response).
 - **Mocks needed:** list them by the names from step 3.
 - **Skip reason**, if the unit should not be unit-tested (for example, it is only a framework entry point or is covered only by integration tests).
@@ -92,7 +94,8 @@ Use this structure:
 ## Test plan by module
 
 ### <module path>
-**Priority:** high | medium | low
+**Effort:** Low | Medium | High
+**Priority:** High | Medium | Low
 
 | Unit | Case | Input | Expected result | Mocks |
 |------|------|-------|-----------------|-------|
@@ -107,7 +110,9 @@ Use this structure:
 - (Each item needs a human decision before the test is written.)
 
 ## Suggested order of work
-1. (Start with high-priority, low-dependency units.)
+Use a table with columns: #, Package and file, Work, Priority, Effort, Total.
+Sort rows by Total, lowest first. Within the same Total, order by Priority (High first), then group by package and file.
+A layer that others build on goes before the layers that use it, for example a store before the routes that call it. This orders the work only. Each test still runs on its own and does not depend on any other test.
 ```
 
 ### 6. Check the plan
@@ -120,6 +125,8 @@ Before reporting, check that the plan:
 - Contains no real secrets, tokens, or personal data copied from the repository.
 - Marks every unit not read in step 2 as **unverified**, and lists each one under Open questions.
 - Keeps the excluded integration or network tests out of the unit plan, and lists them under Out of scope.
+- Gives every module section and every order-table row both a priority and an effort, with the same values.
+- Sorts the order table by the Total key, then priority, and places any layer before the layers that use it.
 
 Fix any gaps you find.
 
