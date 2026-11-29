@@ -132,7 +132,7 @@ Fix any gaps you find.
 
 ### 7. Display and report
 
-- Print the full plan in the chat so the user can read it without opening the file.
+- Do not print the full plan in the chat. It is too long to read there. Give a short summary instead: module count, unit count, the top few order-table rows, and the output path.
 - Report the output path.
 - State what was checked in step 6.
 - List any open questions.
