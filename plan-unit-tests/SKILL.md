@@ -14,7 +14,8 @@ This skill **only plans**. Do not create test files, test configuration, mocks, 
 ## Inputs
 
 - **Repository path.** Default: the current working directory. If the user names another path, use that.
-- **Output path.** Default: `unit-test-plan.md` at the repository root. If the user names another path, use that. Never overwrite an existing file without asking. If the default exists, ask whether to replace it or use a new name.
+- **Scope.** Which packages, directories, or languages to plan. If the user does not say, and the repo has more than one language or more than one package, ask which to include before step 2. Do not plan the whole repo by default.
+- **Output path.** Default: `~/unit-test-plans/<repo-name>-unit-test-plan.md`, outside the repository, so the plan does not add an untracked file to the project. Write inside the repository only if the user asks for a path there. Create the directory if needed. Never overwrite an existing file without asking. If the target exists, ask whether to replace it or use a new name.
 
 ## Workflow
 
@@ -23,12 +24,16 @@ This skill **only plans**. Do not create test files, test configuration, mocks, 
 - Check that the path is a directory and contains source code.
 - Note the language(s), package manager, and any existing test framework and test directory. Read the manifest files (for example `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `pom.xml`) and any existing test config.
 - Check for existing tests. Record their location, framework, and style so the plan follows them.
+- Read the test configuration: test paths (for example `testpaths`), pytest markers or test tags, async mode, and fixtures. Note any test path the config does not cover, such as a package with tests the runner never picks up.
+- Find tests marked as integration, end-to-end, or network-dependent. Record them as excluded from unit tests, and do not plan them as unit tests.
 
 ### 2. Map the source
 
-- List the source files, skipping vendored, generated, build, and dependency directories (`node_modules`, `vendor`, `dist`, `build`, `target`, `.git`, `.venv`, and similar).
-- For each module, record its exported functions, classes, and public methods, and what each one does.
+- List the source files in scope, skipping vendored, generated, build, and dependency directories (`node_modules`, `vendor`, `dist`, `build`, `target`, `.git`, `.venv`, and similar).
+- Read the source of every unit in scope before writing any row for it. Record its exported functions, classes, and public methods, and what each one does.
 - Trace dependencies: which modules import which, and which ones depend on the outside world.
+- For a large scope (roughly 20 or more modules), split the reading by package and run one Explore subagent per package with a narrow brief: the file list, the units to report, and what to return (signatures, external calls, error branches). Keep only the summaries in context.
+- Any unit you could not read is marked **unverified** in its rows and listed under Open questions. Never present an unread unit as checked.
 
 ### 3. Find external calls to mock
 
@@ -113,6 +118,8 @@ Before reporting, check that the plan:
 - Has at least one case for each error branch of each unit in scope.
 - Has no file that the plan would need to create but has not named.
 - Contains no real secrets, tokens, or personal data copied from the repository.
+- Marks every unit not read in step 2 as **unverified**, and lists each one under Open questions.
+- Keeps the excluded integration or network tests out of the unit plan, and lists them under Out of scope.
 
 Fix any gaps you find.
 
@@ -127,6 +134,7 @@ Fix any gaps you find.
 
 - Never create or modify test files, mocks, fixtures, or config. Only write the plan file.
 - Never run tests, install packages, or make network calls to the services being planned for.
+- Never write the plan inside the repository unless the user asks for that path.
 - Never overwrite an existing file without asking.
 - Never copy secrets, keys, or tokens from the repository into the plan. Refer to them by variable name only.
 - Do not change source code.
