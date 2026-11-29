@@ -1,6 +1,6 @@
 ---
 name: plan-unit-tests
-description: Read a software source code repository and produce a human-readable unit testing plan, with every external API call mocked, saved to a local file as instructions for an AI agent. Plans only; does not write the test suite. Use when asked to plan, outline, or design unit tests for a codebase.
+description: Plan unit tests for a software repository or part of one, such as the backend, a package, or a directory. Reads the source, mocks every external call, and saves a human-readable test plan file for an AI agent to build from. Plans only; does not write tests. Use when the user asks to plan, outline, or design unit tests, including "plan unit tests for the backend", "unit test plan for <package>", or "what unit tests should we write".
 ---
 
 # Plan Unit Tests
