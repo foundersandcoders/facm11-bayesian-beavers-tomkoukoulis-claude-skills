@@ -1,6 +1,6 @@
 ---
-name: install-skill-as-symlink 
-description: Install Claude Code Skills by creating a symlink from the central skill repository into ~/.claude/skills/. Use when adding, registering, or linking new Skills.
+name: install-skill-as-symlink
+description: Install a Claude Code Skill from the central skill repository by symlinking it into ~/.claude/skills/. Use when the user asks to install, add, register, or link a Skill, including short requests like "install <skill-name>" or "install <skill-name> skill".
 ---
 
 # Install Skill as Symlink
