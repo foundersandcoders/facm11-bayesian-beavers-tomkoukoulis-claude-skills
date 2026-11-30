@@ -11,14 +11,15 @@ description: When asked to add reviewers on Founders-and-Coders/Meet_Me_Halfway,
    ```bash
    gh api -i -X POST repos/<owner>/<repo>/pulls/<n>/requested_reviewers -f "reviewers[]=<login>" --silent
    ```
-   Check the status line. `201` means added. `404` means the PR does not exist: stop and tell the user. Open, closed and merged PRs all return `201`, so no separate open check is needed.
-2. **Verify.** List the requested reviewers and check that every login is there:
+   Check the status line. `404` means the PR does not exist: stop and tell the user. `201` means added but open, closed, and merged PRs all return `201`, so remind the user to confirm the PR is still open.
+   
+3. **Verify.** List the requested reviewers and check that every login is there:
    `gh api repos/<owner>/<repo>/pulls/<n>/requested_reviewers --jq '[.users[].login]'`
-   If one is missing, POST that login alone and verify again.
+   If one is missing, POST that login alone and verify again. If it's missing again, stop and tell the user.
 
 ## Logins
 
-Reviewers are GitHub logins. Guess the login when it is obvious from the name, for example Tom is `tomkoukoulis`. Ask only when it is ambiguous, for example which Anna.
+Reviewers are GitHub logins. Ask when deriving the login from the name is ambiguous.
 
 For teams, use `-f "team_reviewers[]=<slug>"` and verify with the `teams` key.
 
