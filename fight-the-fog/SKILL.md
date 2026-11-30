@@ -7,7 +7,7 @@ description: Rewrite text to the fewest words that keep the same meaning. Use wh
 
 ## Rule
 
-Use the fewest words that convey exactly the same meaning. Every word must earn its place.
+Use the least amount of words needed to maintain the meaning and the truth. Every word must earn its place.
 
 ## Method
 
