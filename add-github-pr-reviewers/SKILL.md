@@ -7,17 +7,18 @@ description: When asked to add reviewers on Founders-and-Coders/Meet_Me_Halfway,
 
 ## Steps
 
-1. **Check the PR is open:** `gh pr view <n> --json state --jq .state`. If not `OPEN`, stop and tell the user.
-2. **Record current reviewers:**
-   `gh api repos/<owner>/<repo>/pulls/<n>/requested_reviewers --jq '[.users[].login]'`
-3. **Request each reviewer, one POST each:**
+1. **Request each reviewer, one POST each.** On Meet_Me_Halfway, always one request per reviewer. Elsewhere, any method is fine.
    ```bash
-   gh api -X POST repos/<owner>/<repo>/pulls/<n>/requested_reviewers -f "reviewers[]=<login>" --silent
+   gh api -i -X POST repos/<owner>/<repo>/pulls/<n>/requested_reviewers -f "reviewers[]=<login>" --silent
    ```
-   Each POST adds to the existing reviewers. Do not re-send the ones from step 2.
-4. **Verify:** repeat the GET from step 2. Every earlier and new login must be listed. If one is missing, POST that login alone and verify again.
+   Check the status line. `201` means added. `404` means the PR does not exist: stop and tell the user. Open, closed and merged PRs all return `201`, so no separate open check is needed.
+2. **Verify.** List the requested reviewers and check that every login is there:
+   `gh api repos/<owner>/<repo>/pulls/<n>/requested_reviewers --jq '[.users[].login]'`
+   If one is missing, POST that login alone and verify again.
 
-Reviewers are GitHub logins. If the user gives a display name, ask for the login. Do not guess it.
+## Logins
+
+Reviewers are GitHub logins. Guess the login when it is obvious from the name, for example Tom is `tomkoukoulis`. Ask only when it is ambiguous, for example which Anna.
 
 For teams, use `-f "team_reviewers[]=<slug>"` and verify with the `teams` key.
 
