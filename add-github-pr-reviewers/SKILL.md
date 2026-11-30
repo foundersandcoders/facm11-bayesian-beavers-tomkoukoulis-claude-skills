@@ -1,74 +1,28 @@
 ---
 name: add-github-pr-reviewers
-description: Request reviewers on a GitHub pull request using the REST API (gh api), so that every reviewer is kept. Use when the user asks to add, request or assign reviewers on a PR, including "add <name> as a reviewer on PR <n>" or "add reviewers to PR <n>". Prefer this over `gh pr edit --add-reviewer`, which can drop reviewers that were already requested.
+description: When asked to add reviewers on Founders-and-Coders/Meet_Me_Halfway, send one request per reviewer; batching and `gh pr edit --add-reviewer` dropped reviewers there. For other orgs and repos, feel free to use any method, but always verify that all reviewers have been added to the PR.
 ---
 
 # Add GitHub PR Reviewers
 
-## Objective
+## Steps
 
-Request one or more reviewers on a GitHub pull request, and confirm that all of them are on the request list afterwards.
+1. **Request each reviewer, one POST each.** On Meet_Me_Halfway, always one request per reviewer. Elsewhere, any method is fine.
+   ```bash
+   gh api -i -X POST repos/<owner>/<repo>/pulls/<n>/requested_reviewers -f "reviewers[]=<login>" --silent
+   ```
+   Check the status line. `404` means the PR does not exist: stop and tell the user. `201` means added but open, closed, and merged PRs all return `201`, so remind the user to confirm the PR is still open.
+   
+3. **Verify.** List the requested reviewers and check that every login is there:
+   `gh api repos/<owner>/<repo>/pulls/<n>/requested_reviewers --jq '[.users[].login]'`
+   If one is missing, POST that login alone and verify again. If it's missing again, stop and tell the user.
 
-## Why not `gh pr edit --add-reviewer`
+## Logins
 
-In our use, `gh pr edit <n> --add-reviewer <user>` left the PR with only the most recently added reviewer. Each call seemed to replace the list rather than extend it. The REST endpoint `POST /repos/{owner}/{repo}/pulls/{n}/requested_reviewers` adds reviewers and keeps the existing ones. Use it.
+Reviewers are GitHub logins. Ask when deriving the login from the name is ambiguous.
 
-## Inputs
-
-- **Repository.** `owner/repo`. Default: the repo of the current directory, from `gh repo view --json nameWithOwner --jq .nameWithOwner`.
-- **PR number.** The number of the pull request.
-- **Reviewers.** GitHub usernames (logins), not display names. If the user gives a name, ask for the login. Do not guess a login from a name.
-
-## Workflow
-
-### 1. Check the PR is open
-
-```bash
-gh pr view <n> --json state,author,url --jq '{state, author: .author.login, url}'
-```
-
-If the state is not `OPEN`, stop and tell the user.
-
-### 2. Record the reviewers already requested
-
-```bash
-gh api repos/<owner>/<repo>/pulls/<n>/requested_reviewers --jq '[.users[].login]'
-```
-
-Note them so you can check nothing was lost later.
-
-### 3. Request every reviewer in one call
-
-Send all the logins in a single request, and keep the existing ones by including them:
-
-```bash
-gh api -X POST repos/<owner>/<repo>/pulls/<n>/requested_reviewers \
-  -f 'reviewers[]=<login1>' -f 'reviewers[]=<login2>' \
-  --jq '[.requested_reviewers[].login]'
-```
-
-Do not add a reviewer by calling the endpoint with a different list from the one you want to end up with. Send the full set: the ones from step 2 that should stay, plus the new ones.
-
-Note: a reviewer who has already submitted a review may no longer appear in `requested_reviewers`. That is expected, so do not re-add them unless the user asks.
-
-### 4. Verify
-
-```bash
-gh api repos/<owner>/<repo>/pulls/<n>/requested_reviewers --jq '[.users[].login]'
-```
-
-Check that every login from step 2 and every new login is in the list. If one is missing, send the POST again for the missing one only, then verify again.
-
-Use the REST endpoint for verification. Do not rely on `gh pr view --json reviewRequests`, which showed partial lists in our use.
-
-## Team reviewers
-
-If the user asks for a team instead of a person, use `-f 'team_reviewers[]=<team-slug>'` in the same POST. Teams are reviewed the same way, so verify them with the `teams` key in the GET response.
+For teams, use `-f "team_reviewers[]=<slug>"` and verify with the `teams` key.
 
 ## Report
 
-Tell the user:
-- the PR URL,
-- the reviewers now requested, as logins,
-- any reviewers that were already requested and kept,
-- any login you could not add, with the error.
+The PR URL, the reviewers now requested (logins), and any login that could not be added, with the error.
