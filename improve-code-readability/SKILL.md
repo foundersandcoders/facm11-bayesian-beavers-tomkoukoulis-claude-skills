@@ -28,6 +28,10 @@ Make the code say what it does, so a reader can follow it without a comment, a d
 15. **Comments on constants must match the code.** A comment that describes a constant as "per run shown" when the code multiplies it by a limit is worse than no comment. Check every comment against the expression it describes.
 16. **Replace sentinel defaults with named sentinels.** A default such as `"x"` in `getattr` looks like a value. Use a named sentinel object, such as `_MISSING = object()`, so that "missing" is distinct from every real value.
 17. **Prefer real types to `Any`.** If the type of a parameter or return value is known, say so. `Any` hides what the reader needs to know.
+18. **Check every factual claim you write.** A new comment or docstring is a claim about the code or the library. Check it against the source before you keep it. In the harness experiment, a comment said one exception was a subclass of another, and a docstring said an error message was safe to show a user. Both were wrong. Check exception hierarchies, return values and error text by running them, not from memory.
+19. **Merge duplicate call sites only when the output is the same.** Several copies of one call with the same shape can become one helper. Before you merge them, check that every argument the old copies left out gets the same result when the helper passes `None` or a default. In the harness, the activity-feed helper was equal to the old dicts only because the feed treats a missing key and a `None` value the same way.
+20. **Keep side-effecting duplicates and report them.** If the same call runs twice and each run has a side effect, such as a network fetch or a logged warning, do not merge the two calls during a readability change. Report the duplication and let the user decide, because merging changes behaviour.
+21. **Order-dependent handlers need a comment that matches the hierarchy.** When `except` clauses depend on order, the comment must state the real subclass relation, not a guess about it. Check it with `issubclass` or the class's `__mro__`.
 
 ## Coverage gate
 
@@ -42,6 +46,10 @@ The gate passes only when all three hold:
 If any condition fails, stop. Report which condition failed, the figures or names that failed, and the files and tests that already exist. Ask whether the user wants to add tests first, or to proceed knowing the gap. Do not proceed on your own.
 
 The 90% figure is a default. If the project or the user sets a different threshold, use theirs and say so in the report.
+
+Before you report a gate failure, check the project's other branches. A test that closes a gap may already exist on a branch that has not been merged yet. If you find one, run the suite on that branch, in a clone outside the current worktree, and report its results. Do not write the test yourself.
+
+Run the suite on the code you are changing, not on a copy with other changes in it. Keep scratch copies outside the repository, and record which commit you tested.
 
 ## Method
 
@@ -82,6 +90,9 @@ The 90% figure is a default. If the project or the user sets a different thresho
 - Long lines are wrapped to the project's style, or you state that you left them.
 - Every new helper is deep: it hides a rule or a piece of complexity that a reader would otherwise have to hold in their head. A helper that only shortens a function, and whose body is as clear as its name, is shallow. Inline it.
 - Every name matches what the code does. "Keep" means the first value wins; "apply" or "update" means the latest value wins.
+- Every factual claim in a new comment or docstring was checked against the source or the library.
+- Every merged call site gives the same output as the copies it replaced, including for missing or `None` arguments.
+- Every side-effecting duplicate that remains is reported, not silently merged.
 
 ## Report
 
@@ -95,6 +106,8 @@ Two experiments, both from the `meet_me_halfway_harness_tom` package. The experi
 - **`mcp_tools.py` (56 lines).** Renamed a reassigned `url` parameter to `server_url`, moved the `_unwrap` comment into a docstring, and shortened the module docstring. All 140 tests passed, and coverage stayed at 100% line and branch. Lesson: the module docstring dropped a fact that the MCP tool-retry behaviour depends on ("a tool error is sent back to the model so it can retry"). Move that fact next to the constant it describes, `MCP_TOOL_RETRIES`, rather than deleting it. A long log line (106 characters) was left unwrapped. Lesson: a passing suite does not catch lost facts, so do the sentence-by-sentence check.
 
 - **`observability.py` (236 lines, Langfuse tracing and activity feed).** The rewrite split the 90-line fetch loop into named steps, replaced a `"x"` sentinel with `_MISSING`, and moved the merge rules into `_merge_by_trace` and `_fill_gaps`. All 140 tests passed, and no public name changed. Review found four things to fix, which are now principles above: a helper named `_keep_error` actually overwrote the value (last error wins), so it should have been named as an update; a constant's comment described the wrong formula; some helpers were typed as `Any`; and four branches of the new helpers had no test. The rewrite is 320 lines against 236. That is acceptable, because the extra lines are named steps with rules, but only the helpers that hide a rule earn their place.
+
+- **`harness.py` (349 lines, agent run and error mapping).** The rewrite split `run()` into three paths (mock, untraced and traced), merged five copies of the activity-feed call into one helper, and moved the flush and trace-id logic into small helpers. All 143 tests passed on the fix branch, with 100% line and branch coverage. Review found two errors in new text: a comment claimed one exception subclassed another (it doesn't; the real rule is that the specific errors come before `ModelAPIError`), and a docstring said an error message was safe to show users, which some messages are not. Both are now principles above. The rewrite also found a side-effecting duplicate, a Langfuse prompt fetched twice in one traced run, which it reports rather than merges. The gate initially failed on `DEFAULT_MODEL`. A fix on another branch, `tomkoukoulis-20261130-2-harness-empty-env-fallback`, adds the test, and running the suite there cleared the gate. Lesson: check other branches before reporting a gap.
 
 Also from these runs: the `config.py` check found a bug (unused constants with a default that disagrees with `observability.py`), so the skill stopped there. The `harness_tom` package's own pytest config lacks `asyncio_mode=auto`, so a plain `pytest` run fails 33 async tests on unchanged code. Under this skill, report that rather than fixing it.
 
