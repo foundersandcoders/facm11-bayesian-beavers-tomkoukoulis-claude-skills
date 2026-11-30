@@ -1,6 +1,6 @@
 ---
 name: add-github-pr-reviewers
-description: Request reviewers on a GitHub pull request using the REST API (gh api), so that every reviewer is kept. Use when the user asks to add, request or assign reviewers on a PR, including "add <name> as a reviewer on PR <n>" or "add reviewers to PR <n>". Prefer this over `gh pr edit --add-reviewer`, which can drop reviewers that were already requested.
+description: Request reviewers on a GitHub pull request using the REST API (gh api), so that every reviewer is kept. Use when the user asks to add, request or assign reviewers on a PR, including "add <name> as a reviewer on PR <n>" or "add reviewers to PR <n>". On Founders-and-Coders/Meet_Me_Halfway, send one request per reviewer; batching and `gh pr edit --add-reviewer` dropped reviewers there.
 ---
 
 # Add GitHub PR Reviewers
@@ -9,9 +9,17 @@ description: Request reviewers on a GitHub pull request using the REST API (gh a
 
 Request one or more reviewers on a GitHub pull request, and confirm that all of them are on the request list afterwards.
 
-## Why not `gh pr edit --add-reviewer`
+## Repo-specific behaviour
 
-In our use, `gh pr edit <n> --add-reviewer <user>` left the PR with only the most recently added reviewer. Each call seemed to replace the list rather than extend it. The REST endpoint `POST /repos/{owner}/{repo}/pulls/{n}/requested_reviewers` adds reviewers and keeps the existing ones. Use it.
+This matters only for `Founders-and-Coders/Meet_Me_Halfway`:
+
+- On that repo, one POST to `requested_reviewers` containing two logins kept only one of them, both on PR #40 and PR #41. A POST for each login on its own worked. Always send one request per reviewer there.
+- `gh pr edit <n> --add-reviewer` was also seen to leave only one reviewer on that repo. Do not use it there either.
+- The cause on that repo is unknown. The batch limitation was not reproduced elsewhere.
+
+On `foundersandcoders/facm11-bayesian-beavers-tomkoukoulis-claude-skills`, batching and `gh pr edit --add-reviewer` both kept every reviewer (tested on PR #8 with two logins). Batching is fine there.
+
+For any other repo, default to one request per reviewer, then verify. That costs little and avoids the problem above.
 
 ## Inputs
 
@@ -39,7 +47,7 @@ Note them so you can check nothing was lost later.
 
 ### 3. Request each reviewer in a separate call
 
-Send one POST per reviewer, each with a single login. Do not batch several logins into one request. In our use, a batch POST with two logins kept only one of them, while a POST for one login on its own worked.
+On `Founders-and-Coders/Meet_Me_Halfway`, send one POST per reviewer, each with a single login. Do not batch logins there. Elsewhere, one POST per reviewer is still the default.
 
 ```bash
 for login in <login1> <login2>; do
