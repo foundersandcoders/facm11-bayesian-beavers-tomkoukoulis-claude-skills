@@ -23,6 +23,11 @@ Make the code say what it does, so a reader can follow it without a comment, a d
 10. **Keep names that tests import or patch.** A private name such as `_unwrap`, or a module attribute such as `MCPToolset` that tests monkeypatch, is part of how the code is tested. Renaming it breaks the tests and tells you nothing about readability. Keep it, and improve its docstring instead.
 11. **Do not reassign a parameter to a new meaning.** `url = url if url is not None else default()` makes the reader track two meanings for one name. Use a new local name, such as `server_url`.
 12. **Docstrings are not free.** In a pydantic model, a class docstring becomes a `description` in the JSON Schema. If that schema is sent to a language model, the docstring changes what the model sees. Treat it as a behaviour change and report it.
+13. **Substance over length.** More lines is not a problem in itself. Extracting a named step is worth doing when it makes a rule visible. Shortening the file is not a goal. Ousterhout's test (*A Philosophy of Software Design*) is depth: a module or function should give the reader a simple interface in return for hidden complexity. Shallow helpers, whose interface is as complicated as their body, make a reader jump between places and make the code harder to read.
+14. **Helpers carry their own rules, so test them.** Each helper you extract is a place where a rule can break. Before you rely on a helper, check that the tests exercise both sides of its branches. If they don't, report the gap. Do not write the tests.
+15. **Comments on constants must match the code.** A comment that describes a constant as "per run shown" when the code multiplies it by a limit is worse than no comment. Check every comment against the expression it describes.
+16. **Replace sentinel defaults with named sentinels.** A default such as `"x"` in `getattr` looks like a value. Use a named sentinel object, such as `_MISSING = object()`, so that "missing" is distinct from every real value.
+17. **Prefer real types to `Any`.** If the type of a parameter or return value is known, say so. `Any` hides what the reader needs to know.
 
 ## Coverage gate
 
@@ -75,7 +80,8 @@ The 90% figure is a default. If the project or the user sets a different thresho
 - No parameter is reassigned to a new meaning.
 - Every changed source line is a name, comment, docstring or formatting change.
 - Long lines are wrapped to the project's style, or you state that you left them.
-- The result is shorter to read aloud than the original. If it is not, reconsider.
+- Every new helper is deep: it hides a rule or a piece of complexity that a reader would otherwise have to hold in their head. A helper that only shortens a function, and whose body is as clear as its name, is shallow. Inline it.
+- Every name matches what the code does. "Keep" means the first value wins; "apply" or "update" means the latest value wins.
 
 ## Report
 
@@ -87,6 +93,8 @@ Two experiments, both from the `meet_me_halfway_harness_tom` package. The experi
 
 - **`schemas.py` (39 lines, pydantic).** The first draft named every constant and added two type aliases. Review removed the latitude and longitude constants and the aliases, because each was used once and the names added nothing. It kept the participant limits, the preference limit and the long place-id description. Field names stayed the same. The schema tests passed, and the JSON Schema matched the original except for added class docstrings, which become model descriptions. Lesson: check docstring changes in any model sent to a language model.
 - **`mcp_tools.py` (56 lines).** Renamed a reassigned `url` parameter to `server_url`, moved the `_unwrap` comment into a docstring, and shortened the module docstring. All 140 tests passed, and coverage stayed at 100% line and branch. Lesson: the module docstring dropped a fact that the MCP tool-retry behaviour depends on ("a tool error is sent back to the model so it can retry"). Move that fact next to the constant it describes, `MCP_TOOL_RETRIES`, rather than deleting it. A long log line (106 characters) was left unwrapped. Lesson: a passing suite does not catch lost facts, so do the sentence-by-sentence check.
+
+- **`observability.py` (236 lines, Langfuse tracing and activity feed).** The rewrite split the 90-line fetch loop into named steps, replaced a `"x"` sentinel with `_MISSING`, and moved the merge rules into `_merge_by_trace` and `_fill_gaps`. All 140 tests passed, and no public name changed. Review found four things to fix, which are now principles above: a helper named `_keep_error` actually overwrote the value (last error wins), so it should have been named as an update; a constant's comment described the wrong formula; some helpers were typed as `Any`; and four branches of the new helpers had no test. The rewrite is 320 lines against 236. That is acceptable, because the extra lines are named steps with rules, but only the helpers that hide a rule earn their place.
 
 Also from these runs: the `config.py` check found a bug (unused constants with a default that disagrees with `observability.py`), so the skill stopped there. The `harness_tom` package's own pytest config lacks `asyncio_mode=auto`, so a plain `pytest` run fails 33 async tests on unchanged code. Under this skill, report that rather than fixing it.
 
