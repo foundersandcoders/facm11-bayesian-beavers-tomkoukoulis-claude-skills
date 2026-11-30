@@ -1,6 +1,6 @@
 ---
 name: add-github-pr-reviewers
-description: Request reviewers on a GitHub pull request using the REST API (gh api), so that every reviewer is kept. Use when the user asks to add, request or assign reviewers on a PR, including "add <name> as a reviewer on PR <n>" or "add reviewers to PR <n>". On Founders-and-Coders/Meet_Me_Halfway, send one request per reviewer; batching and `gh pr edit --add-reviewer` dropped reviewers there.
+description: When asked to add reviewers on Founders-and-Coders/Meet_Me_Halfway, send one request per reviewer; batching and `gh pr edit --add-reviewer` dropped reviewers there. For other orgs and repos, feel free to use any method, but always verify that all reviewers have been added to the PR.
 ---
 
 # Add GitHub PR Reviewers
