@@ -37,17 +37,18 @@ gh api repos/<owner>/<repo>/pulls/<n>/requested_reviewers --jq '[.users[].login]
 
 Note them so you can check nothing was lost later.
 
-### 3. Request every reviewer in one call
+### 3. Request each reviewer in a separate call
 
-Send all the logins in a single request, and keep the existing ones by including them:
+Send one POST per reviewer, each with a single login. Do not batch several logins into one request. In our use, a batch POST with two logins kept only one of them, while a POST for one login on its own worked.
 
 ```bash
-gh api -X POST repos/<owner>/<repo>/pulls/<n>/requested_reviewers \
-  -f 'reviewers[]=<login1>' -f 'reviewers[]=<login2>' \
-  --jq '[.requested_reviewers[].login]'
+for login in <login1> <login2>; do
+  gh api -X POST repos/<owner>/<repo>/pulls/<n>/requested_reviewers \
+    -f "reviewers[]=$login" --silent
+done
 ```
 
-Do not add a reviewer by calling the endpoint with a different list from the one you want to end up with. Send the full set: the ones from step 2 that should stay, plus the new ones.
+The POST adds to the existing requests, so the reviewers from step 2 are kept. Do not re-send them.
 
 Note: a reviewer who has already submitted a review may no longer appear in `requested_reviewers`. That is expected, so do not re-add them unless the user asks.
 
@@ -57,13 +58,13 @@ Note: a reviewer who has already submitted a review may no longer appear in `req
 gh api repos/<owner>/<repo>/pulls/<n>/requested_reviewers --jq '[.users[].login]'
 ```
 
-Check that every login from step 2 and every new login is in the list. If one is missing, send the POST again for the missing one only, then verify again.
+Check that every login from step 2 and every new login is in the list. If one is missing, send a separate POST for that login alone, then verify again.
 
 Use the REST endpoint for verification. Do not rely on `gh pr view --json reviewRequests`, which showed partial lists in our use.
 
 ## Team reviewers
 
-If the user asks for a team instead of a person, use `-f 'team_reviewers[]=<team-slug>'` in the same POST. Teams are reviewed the same way, so verify them with the `teams` key in the GET response.
+If the user asks for a team instead of a person, send a separate POST with `-f 'team_reviewers[]=<team-slug>'`, the same as for a person. Verify teams with the `teams` key in the GET response.
 
 ## Report
 
