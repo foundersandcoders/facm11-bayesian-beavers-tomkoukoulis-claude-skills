@@ -19,6 +19,10 @@ Make the code say what it does, so a reader can follow it without a comment, a d
 6. **Keep the names external systems use.** Field names in data shapes, API payloads, database columns and CLI flags are part of the contract. Improve their documentation, not their names, unless the user agrees to a breaking change.
 7. **Do not change behaviour, and do not fix bugs.** If you find a bug while reading, stop, change nothing, and tell the user what you found and where.
 8. **Do not write tests.** This skill changes how code reads. If the code lacks tests, the coverage gate below stops the work. It does not create them.
+9. **Keep every fact a reader needs.** Rewriting a docstring or comment often drops a sentence that states real behaviour, such as "a tool error is sent back to the model so it can retry". Before you delete a sentence, check whether it is a fact. If it is, move it to the name or comment it belongs to, and do not lose it. Readers need it more than a shorter docstring.
+10. **Keep names that tests import or patch.** A private name such as `_unwrap`, or a module attribute such as `MCPToolset` that tests monkeypatch, is part of how the code is tested. Renaming it breaks the tests and tells you nothing about readability. Keep it, and improve its docstring instead.
+11. **Do not reassign a parameter to a new meaning.** `url = url if url is not None else default()` makes the reader track two meanings for one name. Use a new local name, such as `server_url`.
+12. **Docstrings are not free.** In a pydantic model, a class docstring becomes a `description` in the JSON Schema. If that schema is sent to a language model, the docstring changes what the model sees. Treat it as a behaviour change and report it.
 
 ## Coverage gate
 
@@ -52,9 +56,10 @@ The 90% figure is a default. If the project or the user sets a different thresho
    - *Introduce Explaining Variable*, for a long expression.
    - *Inline Variable* or *Inline Function*, when a name adds nothing.
    - Move a long literal, such as a description string, out of the line that uses it, when it makes that line hard to scan.
-6. Compare the public output before and after, not just the tests. For data shapes, compare the generated JSON Schema or API output. Report any difference, even one that only adds documentation.
-7. If you find a bug at any point, stop, leave the code as it is, and report the bug and where it is. Do not fix it.
-8. Stop when the next change would not make the code clearer. Readability is not the goal of fewer lines, and not every name is needed.
+6. Compare the public output before and after, not just the tests. For data shapes, compare the generated JSON Schema or API output, ignoring `description` keys if you only want to see structural changes, and report the description changes separately. Diff the source too, and confirm that every changed line is a name, a comment, a docstring or a formatting change. Any other change is a behaviour change, and you should revert it.
+7. Check for lost facts. For every sentence removed from a comment or docstring, find where the same fact now lives. If it lives nowhere, put it back.
+8. If you find a bug at any point, stop, leave the code as it is, and report the bug and where it is. Do not fix it.
+9. Stop when the next change would not make the code clearer. Readability is not the goal of fewer lines, and not every name is needed.
 
 ## Check
 
@@ -65,6 +70,11 @@ The 90% figure is a default. If the project or the user sets a different thresho
 - No universal constant or literal is hidden behind a name that adds nothing.
 - Names that external systems depend on are unchanged.
 - Tests pass, or you state which checks you could not run.
+- Every fact removed from a comment or docstring is stated somewhere else, or was not a fact.
+- Names that tests import or patch are unchanged.
+- No parameter is reassigned to a new meaning.
+- Every changed source line is a name, comment, docstring or formatting change.
+- Long lines are wrapped to the project's style, or you state that you left them.
 - The result is shorter to read aloud than the original. If it is not, reconsider.
 
 ## Report
@@ -73,7 +83,12 @@ Give the user a short list: each change, what it was, what it is now, and why. N
 
 ## Worked example
 
-`experiments/readable-schemas/schemas.py` in the `comments-to-names-skill` branch, from a 39-line pydantic module. The first draft named every constant and added two type aliases. Review removed the latitude and longitude constants and the aliases, because each was used once and the names added nothing. It kept the participant limits, the preference limit and the long place-id description. Field names stayed the same. The schema tests passed, and the JSON Schema matched the original except for added class docstrings, which become model descriptions. Check that before shipping docstrings in any model that is sent to a language model.
+Two experiments, both from the `meet_me_halfway_harness_tom` package. The experiment files are local and untracked, under `experiments/`, so the paths below are not in the repository.
+
+- **`schemas.py` (39 lines, pydantic).** The first draft named every constant and added two type aliases. Review removed the latitude and longitude constants and the aliases, because each was used once and the names added nothing. It kept the participant limits, the preference limit and the long place-id description. Field names stayed the same. The schema tests passed, and the JSON Schema matched the original except for added class docstrings, which become model descriptions. Lesson: check docstring changes in any model sent to a language model.
+- **`mcp_tools.py` (56 lines).** Renamed a reassigned `url` parameter to `server_url`, moved the `_unwrap` comment into a docstring, and shortened the module docstring. All 140 tests passed, and coverage stayed at 100% line and branch. Lesson: the module docstring dropped a fact that the MCP tool-retry behaviour depends on ("a tool error is sent back to the model so it can retry"). Move that fact next to the constant it describes, `MCP_TOOL_RETRIES`, rather than deleting it. A long log line (106 characters) was left unwrapped. Lesson: a passing suite does not catch lost facts, so do the sentence-by-sentence check.
+
+Also from these runs: the `config.py` check found a bug (unused constants with a default that disagrees with `observability.py`), so the skill stopped there. The `harness_tom` package's own pytest config lacks `asyncio_mode=auto`, so a plain `pytest` run fails 33 async tests on unchanged code. Under this skill, report that rather than fixing it.
 
 ## Sources
 
