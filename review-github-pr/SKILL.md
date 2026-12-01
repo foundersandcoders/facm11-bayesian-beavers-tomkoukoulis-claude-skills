@@ -96,9 +96,7 @@ Leave out empty sections. Don't repeat the whole inline comment in the body: a o
 
 #### Send it as one request
 
-Send the body and all inline comments in one request with the snippet below.
-
-Fill in the `<placeholders>` and run the snippet below as **one** Bash call. Variables and error handling don't carry over between calls. Run nothing else in that call: step 6 goes in a separate one.
+Send the body and all inline comments in one request with the snippet below. Fill in the `<placeholders>` and run the snippet below as **one** Bash call. Variables and error handling don't carry over between calls. Run nothing else in that call: step 6 goes in a separate one.
 
 How the snippet protects the review:
 - **`bash -e <<'REVIEW_SNIPPET_END'`** runs it in a fresh shell that stops at the first failing command, before anything is sent. Don't use `set -e` or `( set -e ... )` instead. Claude Code's Bash tool runs each command inside an `&&` list, where bash ignores `set -e`. A failed comment would then be dropped silently, and the review posted without it. The script itself arrives on stdin, so no command inside it may read stdin without its own pipe or redirect. Examples are a bare `cat` or `read`, or `gh api --input -` with nothing piped in. Such a command silently swallows the rest of the script and still exits 0. Piping into a command, as in `jq … | gh api --input -`, is fine.
