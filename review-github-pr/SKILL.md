@@ -101,7 +101,12 @@ Leave out empty sections. Don't repeat the whole inline comment in the body: a o
 3. Check `headRefOid` again just before sending. If it differs from the one you noted in workflow step 1 (*Identify the PR*), someone pushed during the review. Stop and tell the user. Then review the new commits (workflow step 2) and place the findings again (workflow step 3, *Place each finding*).
 4. Build the request and send it, keeping the response so you have the review's `id`.
 
-Run the whole snippet below as **one** shell command. Shell variables such as `$dir` don't carry over between separate tool calls, so splitting it loses the files. If you must split it, replace `$dir` with the literal path `mktemp` printed.
+Run the whole snippet below as **one** shell command. Shell variables such as `$dir` don't carry over between separate tool calls, so splitting it loses the files. If you must split it, replace `$dir` with the literal path the snippet prints as `dir:`.
+
+The snippet prints three lines to note:
+- `dir:` the temp directory with the files
+- `marker:` a unique ID, hidden in the review body as an HTML comment, that identifies this review if the POST fails
+- `sending review`, printed just before the POST, so you can tell whether a failure came before the POST or during it
 
 The snippet runs in a subshell, `( ... )`, with `set -e`. Any failing step, for example a comment's `jq` on an empty `<line>`, stops it before the POST, so no comment is dropped silently and no empty request is sent. The subshell keeps `set -e` from staying on in the rest of the shell. Run nothing else in the same call: step 6 goes in a separate call.
 
@@ -109,9 +114,13 @@ The snippet runs in a subshell, `( ... )`, with `set -e`. Any failing step, for 
 (
 set -e
 dir="$(mktemp -d)"   # left in place for debugging; delete it once the review is verified
+echo "dir: $dir" >&2
 cat > "$dir/body.md" <<'EOF'
 <body>
 EOF
+run="review-run-$(date +%s)-$RANDOM"
+printf '\n<!-- %s -->\n' "$run" >> "$dir/body.md"   # hidden on GitHub; identifies this review
+echo "marker: $run" >&2
 : > "$dir/comments.jsonl"   # stays empty when there are no inline comments
 
 # Repeat for each inline comment. For a range, add --argjson start <start_line>
@@ -129,6 +138,7 @@ head="$(gh pr view <n> --repo <owner>/<repo> --json headRefOid --jq .headRefOid)
 jq -n --arg sha "<headRefOid>" --arg event "<APPROVE|COMMENT>" \
   --rawfile body "$dir/body.md" --slurpfile comments "$dir/comments.jsonl" \
   '{commit_id: $sha, event: $event, body: $body, comments: ($comments | flatten(1))}' > "$dir/payload.json"
+echo "sending review" >&2
 gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input "$dir/payload.json" --jq '{id, state, html_url}'
 )
 ```
@@ -142,19 +152,17 @@ If it prints `head moved: nothing sent`, tell the user, review the new commits (
   1. Check every inline comment against step 3 again.
   2. Move any comment you can't confirm into the body, and submit again.
   3. If it still fails, move every comment into the body.
+- **Any other 422**: nothing was posted. Read the message and fix the cause. Don't resend unchanged.
 - **Any other error**, such as a timeout, a 5xx, or a lost connection:
-  - If it failed before the `gh api -X POST` line, nothing was sent. Fix the cause and run the snippet again.
-  - If the POST itself failed, the review may already have been posted. List your account's reviews again before resending, this time with the first line of each body:
+  - If `sending review` was **not** printed, the failure came before the POST and nothing was sent. Fix the cause and run the snippet again.
+  - If it was printed, or you're unsure, the review may already have been posted. Search for the `marker:` value before resending:
     ```bash
     gh api repos/<owner>/<repo>/pulls/<n>/reviews --paginate \
-      --jq '.[] | select(.user.login == "<your login>") | {id, commit_id, first_line: (.body | split("\n")[0])}'
+      --jq '.[] | select(.body | contains("<marker>")) | {id, state, commit_id}'
     ```
-    A review is yours only if all three are true:
-    - its `id` wasn't in the step 1 results
-    - its `commit_id` is `<headRefOid>`
-    - its body starts with your verdict line
+    If it finds a review, that one is yours: go to step 6 and verify it instead of posting again. If it finds none, run the snippet again. It makes a new marker.
 
-    Check all three because others may post as the same account, for example a shared bot used by every teammate's agent, and an older review on the same commit would otherwise also look new. If you find yours, go to step 6 and verify it instead of posting again.
+    Match on the marker, not on the verdict line or the commit. Others may post as the same account, for example a shared bot used by every teammate's agent, and their reviews can have the same first line on the same commit.
 
 Never fall back to posting comments one at a time.
 
