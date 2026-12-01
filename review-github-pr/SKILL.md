@@ -133,7 +133,7 @@ gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input "$dir/payload.json
 )
 ```
 
-If it prints `head moved: nothing sent`, review the new commits (workflow step 2), place the findings again (workflow step 3), and run the snippet again.
+If it prints `head moved: nothing sent`, tell the user, review the new commits (workflow step 2), place the findings again (workflow step 3), and replace `<headRefOid>` with the new head before running the snippet again. Otherwise it prints "head moved" every time.
 
 #### Errors
 
@@ -142,7 +142,19 @@ If it prints `head moved: nothing sent`, review the new commits (workflow step 2
   1. Check every inline comment against step 3 again.
   2. Move any comment you can't confirm into the body, and submit again.
   3. If it still fails, move every comment into the body.
-- **Any other error**, such as a timeout, a 5xx, or a lost connection: the review may already have been posted. Run the workflow step 1 reviews query again before resending. If it now lists a review whose `id` wasn't in the step 1 results, that is your new review: go to step 6 and verify it instead of posting again. Compare `id`s rather than looking for any review on this `headRefOid`, because an older review on the same commit would otherwise look like the new one.
+- **Any other error**, such as a timeout, a 5xx, or a lost connection:
+  - If it failed before the `gh api -X POST` line, nothing was sent. Fix the cause and run the snippet again.
+  - If the POST itself failed, the review may already have been posted. List your account's reviews again before resending, this time with the first line of each body:
+    ```bash
+    gh api repos/<owner>/<repo>/pulls/<n>/reviews --paginate \
+      --jq '.[] | select(.user.login == "<your login>") | {id, commit_id, first_line: (.body | split("\n")[0])}'
+    ```
+    A review is yours only if all three are true:
+    - its `id` wasn't in the step 1 results
+    - its `commit_id` is `<headRefOid>`
+    - its body starts with your verdict line
+
+    Check all three because others may post as the same account, for example a shared bot used by every teammate's agent, and an older review on the same commit would otherwise also look new. If you find yours, go to step 6 and verify it instead of posting again.
 
 Never fall back to posting comments one at a time.
 
