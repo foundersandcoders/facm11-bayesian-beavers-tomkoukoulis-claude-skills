@@ -68,7 +68,7 @@ An inline comment can only go on a line inside a diff hunk. Otherwise GitHub rej
 Keep it short:
 
 ```
-**Verdict: approve** | **Verdict: comment — N issues to fix before merging** | **Verdict: comment — not fully reviewed: <reason>**
+**Verdict: approve** | **Verdict: comment — N issue(s) to fix before merging** | **Verdict: comment — not fully reviewed: <reason>**
 
 <One or two sentences on what the PR does and your overall view.>
 
@@ -98,12 +98,15 @@ Leave out empty sections. Don't repeat the whole inline comment in the body: a o
 
 1. Write the body to a file with a **quoted** heredoc (`<<'EOF'`). Inside `"..."`, the shell would run backticks as commands and expand `$`, which garbles the body.
 2. Write each inline comment the same way, to its own file, and let `jq` turn it into JSON. Never write the JSON by hand: a comment usually runs over several lines, and a JSON string can't hold a raw line break.
-3. Check `headRefOid` again just before sending. If it differs from the one in step 1, someone pushed during the review: stop, tell the user, review the new commits and redo step 3.
+3. Check `headRefOid` again just before sending. If it differs from the one you noted in workflow step 1 (*Identify the PR*), someone pushed during the review. Stop and tell the user. Then review the new commits (workflow step 2) and place the findings again (workflow step 3, *Place each finding*).
 4. Build the request and send it, keeping the response so you have the review's `id`.
 
-Chain steps 3 and 4 with `&&`, so a failed check or a `jq` error stops the POST. Otherwise an empty request could still be sent.
+Run the whole snippet below as **one** shell command. Shell variables such as `$dir` don't carry over between separate tool calls, so splitting it loses the files. If you must split it, replace `$dir` with the literal path `mktemp` printed.
+
+`set -e` stops the snippet if any comment's `jq` fails, for example on an empty `<line>`. Without it, that comment would be dropped silently and the review posted without it. The `&&` chain does the same for the head check and the request build, so neither can send an empty or stale request.
 
 ```bash
+set -e
 dir="$(mktemp -d)"
 cat > "$dir/body.md" <<'EOF'
 <body>
@@ -125,7 +128,7 @@ jq -n --arg sha "<headRefOid>" --arg event "<APPROVE|COMMENT>" \
 gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input "$dir/payload.json" --jq '{id, state, html_url}'
 ```
 
-If the head check fails, nothing is sent: go back to step 3 with the new commits.
+If the head check fails, nothing is sent. Review the new commits (workflow step 2), place the findings again (workflow step 3), and run the snippet again.
 
 #### Errors
 
@@ -141,12 +144,15 @@ Never fall back to posting comments one at a time.
 
 ```bash
 gh api repos/<owner>/<repo>/pulls/<n>/reviews/<id> --jq '{state, html_url}'
-gh api --paginate repos/<owner>/<repo>/pulls/<n>/reviews/<id>/comments --jq '.[].id' | wc -l
+gh api --paginate repos/<owner>/<repo>/pulls/<n>/comments \
+  --jq '.[] | select(.pull_request_review_id == <id>) | {path, line, side}'
 ```
+
+Use the PR's comment list, filtered by the review `id`, as above. The review's own `reviews/<id>/comments` endpoint returns `line: null` for every comment, so it can't show where they landed.
 
 Check that:
 - the state is `APPROVED` or `COMMENTED`, never `CHANGES_REQUESTED`
-- the comment count matches the array you sent
+- one comment came back for each one you sent, each on the `path` and `line` you gave
 - the body shows its backticks and `path:line` references intact
 
 ## Report
