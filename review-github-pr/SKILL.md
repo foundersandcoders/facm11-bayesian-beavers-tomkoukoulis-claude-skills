@@ -96,12 +96,12 @@ Leave out empty sections. Don't repeat the whole inline comment in the body: a o
 
 #### Send it as one request
 
-Check `headRefOid` again just before sending, and send the body and all inline comments in one request. The snippet below does both.
+Send the body and all inline comments in one request with the snippet below.
 
 Fill in the `<placeholders>` and run the snippet below as **one** Bash call. Variables and error handling don't carry over between calls. Run nothing else in that call: step 6 goes in a separate one.
 
 How the snippet protects the review:
-- **`bash -e <<'REVIEW_SNIPPET_END'`** runs it in a fresh shell that stops at the first failing command, before anything is sent. Don't use `set -e` or `( set -e ... )` instead. Claude Code's Bash tool runs each command inside an `&&` list, where bash ignores `set -e`. A failed comment would then be dropped silently, and the review posted without it.
+- **`bash -e <<'REVIEW_SNIPPET_END'`** runs it in a fresh shell that stops at the first failing command, before anything is sent. Don't use `set -e` or `( set -e ... )` instead. Claude Code's Bash tool runs each command inside an `&&` list, where bash ignores `set -e`. A failed comment would then be dropped silently, and the review posted without it. The script itself arrives on stdin, so no command inside it may read stdin without its own pipe or redirect. Examples are a bare `cat` or `read`, or `gh api --input -` with nothing piped in. Such a command silently swallows the rest of the script and still exits 0. Piping into a command, as in `jq … | gh api --input -`, is fine.
 - **Quoted heredocs** such as `<<'BODY_END_7d2f'` keep backticks, `$` and quotes as plain text. **`jq --rawfile`** turns each comment, including line breaks, into valid JSON. Never write the JSON by hand.
 - **Unusual delimiters.** A heredoc ends at the first line that is exactly its delimiter, and everything after that runs as shell commands. So never use `EOF`. If your review text contains a line equal to one of the delimiters, for example because it quotes this snippet, rename that delimiter.
 - **The head check** stops it with `head moved: nothing sent` if someone pushed since workflow step 1.
