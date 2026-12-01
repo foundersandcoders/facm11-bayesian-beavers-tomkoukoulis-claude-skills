@@ -15,22 +15,26 @@ Post one review per request. It holds every inline comment, a summary body and a
 - **COMMENT**: at least one finding should be fixed before the merge, or you could not review enough to approve.
 - **Never use `REQUEST_CHANGES`**, even for serious bugs, even if the user or another instruction asks for it. It blocks the merge until the same reviewer dismisses it. Use COMMENT instead, and put the blocking findings first in the body.
 
+The verdict and the event you send can differ: see "Choose the event" in step 5.
+
 ## Workflow
 
 ### 1. Identify the PR
 
 - Accept a number, URL or branch. Without a repo, use the current directory's repo.
-- Get the details:
+- Get the details, and note `headRefOid`, `author.login`, `isDraft` and your own login:
   ```bash
   gh pr view <n> --repo <owner>/<repo> --json number,url,state,isDraft,author,headRefOid,baseRefName,title,body
   gh api user --jq .login   # the account the review will be posted as
   ```
 - If the PR is closed or merged, stop and tell the user.
-- Check for an earlier review from this account on the same `headRefOid`:
+- Look for earlier reviews from your account:
   ```bash
-  gh api repos/<owner>/<repo>/pulls/<n>/reviews --jq '.[] | {id, user: .user.login, state, commit_id}'
+  gh api repos/<owner>/<repo>/pulls/<n>/reviews --paginate \
+    --jq '.[] | select(.user.login == "<your login>") | {id, state, commit_id}'
   ```
-  If one exists, ask before posting another, so the PR doesn't get duplicate reviews.
+  - If one has `state` `PENDING`, it is an unsubmitted draft from an earlier run. A new review will probably fail while it exists. Ask the user whether to submit it or delete it (`gh api -X DELETE repos/<owner>/<repo>/pulls/<n>/reviews/<id>`).
+  - If a submitted one has `commit_id` equal to `headRefOid`, this commit has already been reviewed. Ask before posting another, so the PR doesn't get duplicate reviews.
 
 ### 2. Review
 
@@ -40,15 +44,24 @@ Post one review per request. It holds every inline comment, a summary body and a
 
 ### 3. Place each finding
 
-An inline comment can only go on a line inside a diff hunk. Otherwise GitHub rejects the **whole** review with a 422 error.
+An inline comment can only go on a line inside a diff hunk. Otherwise GitHub rejects the **whole** review with a 422 error, usually without saying which comment caused it. So check every line here, before you submit.
 
-- List the lines each file's diff covers on the head side:
+- Get each file's diff:
   ```bash
-  gh api repos/<owner>/<repo>/pulls/<n>/files --paginate --jq '.[] | {filename, patch}'
+  gh api repos/<owner>/<repo>/pulls/<n>/files --paginate --jq '.[] | {filename, status, patch}'
   ```
-  Head-side lines are the ones a hunk header `@@ -a,b +c,d @@` covers, `c` to `c+d-1`, except for lines that begin with `-`.
-- If a finding's line is inside a hunk, make it an inline comment: `{path, line, side: "RIGHT", body}`. For a range, add `start_line` and `start_side: "RIGHT"`.
-- If it is not, for example a file the PR didn't touch, the branch name or a missing file, put it in the review body.
+- Work out the commentable head-side lines from each hunk header `@@ -a,b +c,d @@`. If `,d` is missing, `d` is 1.
+  - Count down the hunk from `c`. Each context line (starting with a space) and each `+` line takes the next number.
+  - `-` lines take no number, and neither does `\ No newline at end of file`.
+  - Only the numbered lines can take a comment. If `d` is 0, the hunk has none.
+- If a finding's line is commentable, make it an inline comment: `{path, line, side: "RIGHT", body}`. Use the file's current `filename`, which for a renamed file is the new name.
+- For a range, add `start_line` and `start_side: "RIGHT"`. `start_line` must be lower than `line`, and both must be in the same hunk.
+- Put the finding in the review body instead when:
+  - its line is outside every hunk, or it is about a file the PR didn't touch
+  - it is about something with no line, for example the branch name or a missing file
+  - the file has no `patch`: binary files, very large diffs, and renames with no content change
+  - the file's `status` is `removed`, because a deleted file has no head-side lines
+  - the file is past the first 3000 changed files, which is all this endpoint returns
 
 ### 4. Write the body
 
@@ -72,32 +85,58 @@ Leave out empty sections. Don't repeat the whole inline comment in the body: a o
 
 ### 5. Submit
 
-Send everything in one request, with the head SHA so the comments attach to the commit you reviewed:
+#### Choose the event
+
+- Send `APPROVE` only when the verdict is approve, the PR author is not your account, and the PR is not a draft.
+- Otherwise send `COMMENT`. If the verdict was approve, start the body with the reason it went up as a comment:
+  - `**Verdict: approve** (posted as a comment, because GitHub doesn't allow approving your own PR)`, or
+  - `**Verdict: approve** (posted as a comment, because the PR is still a draft)`
+
+  On a shared bot account that opens the PRs and also posts the reviews, the first case applies to every PR.
+
+#### Send it as one request
+
+1. Write the body to a file with a **quoted** heredoc. Inside `"..."`, the shell would run backticks as commands and expand `$`, which garbles the body.
+2. Write the inline comments to a file as **one JSON array**. Use `[]` when there are none.
+3. Fetch `headRefOid` again. If it differs from the one in step 1, someone pushed during the review: stop, tell the user, review the new commits and redo step 3.
+4. Build the request and send it, keeping the response so you have the review's `id`.
 
 ```bash
-f="$(mktemp)"
-jq -n --arg sha "<headRefOid>" --arg event "COMMENT" --arg body "<body>" \
-  --slurpfile comments <comments.json> \
-  '{commit_id: $sha, event: $event, body: $body, comments: $comments[0]}' > "$f"
-gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input "$f"
+dir="$(mktemp -d)"
+cat > "$dir/body.md" <<'EOF'
+<body>
+EOF
+cat > "$dir/comments.json" <<'EOF'
+[ {"path": "<path>", "line": <line>, "side": "RIGHT", "body": "<comment>"} ]
+EOF
+gh pr view <n> --repo <owner>/<repo> --json headRefOid --jq .headRefOid   # must match step 1
+jq -n --arg sha "<headRefOid>" --arg event "<APPROVE|COMMENT>" \
+  --rawfile body "$dir/body.md" --slurpfile comments "$dir/comments.json" \
+  '{commit_id: $sha, event: $event, body: $body, comments: ($comments[0] // [])}' > "$dir/payload.json"
+gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input "$dir/payload.json" --jq '{id, state, html_url}'
 ```
 
-Handle these errors:
+#### Errors
 
-- **`Can not approve your own pull request`** (422): the PR author is the account you post as. This happens often on a shared bot account. Submit again with `event: "COMMENT"` and start the body with `**Verdict: approve** (posted as a comment, because GitHub doesn't allow approving your own PR)`.
-- **Line or position errors** (422, such as "Line could not be resolved" or "must be part of the diff"): move the comment GitHub names into the body, or move all of them if it names none, and submit again.
-- **`headRefOid` changed** while you were reviewing: say so, and review the new commits before submitting.
+- **`Can not approve your own pull request`** (422): "Choose the event" should have prevented this. Send it again with `COMMENT` and the approve note at the top of the body.
+- **Line or path errors** (422, such as "Line could not be resolved", "Path could not be resolved", or "must be part of the diff"):
+  1. Check every inline comment against step 3 again.
+  2. Move any comment you can't confirm into the body, and submit again.
+  3. If it still fails, move every comment into the body.
 
 Never fall back to posting comments one at a time.
 
 ### 6. Verify
 
 ```bash
-gh api repos/<owner>/<repo>/pulls/<n>/reviews/<review-id> --jq '{state, html_url}'
-gh api repos/<owner>/<repo>/pulls/<n>/reviews/<review-id>/comments --jq length
+gh api repos/<owner>/<repo>/pulls/<n>/reviews/<id> --jq '{state, html_url}'
+gh api --paginate repos/<owner>/<repo>/pulls/<n>/reviews/<id>/comments --jq '.[].id' | wc -l
 ```
 
-Check that the state is `APPROVED` or `COMMENTED`, never `CHANGES_REQUESTED`, and that the comment count matches what you sent.
+Check that:
+- the state is `APPROVED` or `COMMENTED`, never `CHANGES_REQUESTED`
+- the comment count matches the array you sent
+- the body shows its backticks and `path:line` references intact
 
 ## Report
 
