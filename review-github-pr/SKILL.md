@@ -108,7 +108,7 @@ The snippet runs in a subshell, `( ... )`, with `set -e`. Any failing step, for 
 ```bash
 (
 set -e
-dir="$(mktemp -d)"
+dir="$(mktemp -d)"   # left in place for debugging; delete it once the review is verified
 cat > "$dir/body.md" <<'EOF'
 <body>
 EOF
@@ -122,8 +122,10 @@ EOF
 jq -nc --arg path "<path>" --argjson line <line> --rawfile body "$dir/c1.md" \
   '{path: $path, line: $line, side: "RIGHT", body: $body}' >> "$dir/comments.jsonl"
 
-[ "$(gh pr view <n> --repo <owner>/<repo> --json headRefOid --jq .headRefOid)" = "<headRefOid>" ] ||
-  { echo "head moved: nothing sent" >&2; exit 1; }
+# Fetch on its own line, so set -e catches a failed gh call instead of
+# reporting it as "head moved".
+head="$(gh pr view <n> --repo <owner>/<repo> --json headRefOid --jq .headRefOid)"
+[ "$head" = "<headRefOid>" ] || { echo "head moved: nothing sent" >&2; exit 1; }
 jq -n --arg sha "<headRefOid>" --arg event "<APPROVE|COMMENT>" \
   --rawfile body "$dir/body.md" --slurpfile comments "$dir/comments.jsonl" \
   '{commit_id: $sha, event: $event, body: $body, comments: ($comments | flatten(1))}' > "$dir/payload.json"
@@ -140,7 +142,7 @@ If it prints `head moved: nothing sent`, review the new commits (workflow step 2
   1. Check every inline comment against step 3 again.
   2. Move any comment you can't confirm into the body, and submit again.
   3. If it still fails, move every comment into the body.
-- **Any other error**, such as a timeout, a 5xx, or a lost connection: the review may already have been posted. Run the workflow step 1 reviews query again before resending. If a review from your account on this `headRefOid` now exists, go to step 6 and verify it instead of posting again.
+- **Any other error**, such as a timeout, a 5xx, or a lost connection: the review may already have been posted. Run the workflow step 1 reviews query again before resending. If it now lists a review whose `id` wasn't in the step 1 results, that is your new review: go to step 6 and verify it instead of posting again. Compare `id`s rather than looking for any review on this `headRefOid`, because an older review on the same commit would otherwise look like the new one.
 
 Never fall back to posting comments one at a time.
 
@@ -149,14 +151,14 @@ Never fall back to posting comments one at a time.
 ```bash
 gh api repos/<owner>/<repo>/pulls/<n>/reviews/<id> --jq '{state, html_url}'
 gh api --paginate repos/<owner>/<repo>/pulls/<n>/comments \
-  --jq '.[] | select(.pull_request_review_id == <id>) | {path, original_line, line, side}'
+  --jq '.[] | select(.pull_request_review_id == <id>) | {path, original_start_line, original_line, line, side}'
 ```
 
 Use the PR's comment list, filtered by the review `id`, as above. The review's own `reviews/<id>/comments` endpoint returns `line: null` for every comment, so it can't show where they landed. Compare `original_line`, which is the line on the commit you reviewed. `line` follows the PR's latest commit, so it shifts, or becomes `null`, if someone pushes after you post.
 
 Check that:
 - the state is `APPROVED` or `COMMENTED`, never `CHANGES_REQUESTED`
-- one comment came back for each one you sent, each on the `path` and `original_line` you gave
+- one comment came back for each one you sent, each on the `path` and `original_line` you gave, and, for a range, the `original_start_line` you gave as `start_line`
 - the body shows its backticks and `path:line` references intact
 
 ## Report
