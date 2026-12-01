@@ -33,7 +33,7 @@ The verdict and the event you send can differ: see "Choose the event" in step 5.
   gh api repos/<owner>/<repo>/pulls/<n>/reviews --paginate \
     --jq '.[] | select(.user.login == "<your login>") | {id, state, commit_id}'
   ```
-  - If one has `state` `PENDING`, it is an unsubmitted draft from an earlier run. A new review will probably fail while it exists. Ask the user whether to submit it or delete it (`gh api -X DELETE repos/<owner>/<repo>/pulls/<n>/reviews/<id>`).
+  - If one has `state` `PENDING`, it is an unsubmitted draft from an earlier run. GitHub allows only one pending review per person per PR, so a new review fails with a 422 while it exists. Ask the user whether to submit it or delete it (`gh api -X DELETE repos/<owner>/<repo>/pulls/<n>/reviews/<id>`).
   - If a submitted one has `commit_id` equal to `headRefOid`, this commit has already been reviewed. Ask before posting another, so the PR doesn't get duplicate reviews.
 
 ### 2. Review
@@ -68,7 +68,7 @@ An inline comment can only go on a line inside a diff hunk. Otherwise GitHub rej
 Keep it short:
 
 ```
-**Verdict: approve** | **Verdict: comment — N issues to fix before merging**
+**Verdict: approve** | **Verdict: comment — N issues to fix before merging** | **Verdict: comment — not fully reviewed: <reason>**
 
 <One or two sentences on what the PR does and your overall view.>
 
@@ -90,31 +90,42 @@ Leave out empty sections. Don't repeat the whole inline comment in the body: a o
 - Send `APPROVE` only when the verdict is approve, the PR author is not your account, and the PR is not a draft.
 - Otherwise send `COMMENT`. If the verdict was approve, start the body with the reason it went up as a comment:
   - `**Verdict: approve** (posted as a comment, because GitHub doesn't allow approving your own PR)`, or
-  - `**Verdict: approve** (posted as a comment, because the PR is still a draft)`
+  - `**Verdict: approve** (posted as a comment, because the PR is still a draft)`. GitHub does allow approving a draft. This skill doesn't, because an approval on a PR that isn't ready yet is misleading.
 
   On a shared bot account that opens the PRs and also posts the reviews, the first case applies to every PR.
 
 #### Send it as one request
 
-1. Write the body to a file with a **quoted** heredoc. Inside `"..."`, the shell would run backticks as commands and expand `$`, which garbles the body.
-2. Write the inline comments to a file as **one JSON array**. Use `[]` when there are none.
-3. Fetch `headRefOid` again. If it differs from the one in step 1, someone pushed during the review: stop, tell the user, review the new commits and redo step 3.
+1. Write the body to a file with a **quoted** heredoc (`<<'EOF'`). Inside `"..."`, the shell would run backticks as commands and expand `$`, which garbles the body.
+2. Write each inline comment the same way, to its own file, and let `jq` turn it into JSON. Never write the JSON by hand: a comment usually runs over several lines, and a JSON string can't hold a raw line break.
+3. Check `headRefOid` again just before sending. If it differs from the one in step 1, someone pushed during the review: stop, tell the user, review the new commits and redo step 3.
 4. Build the request and send it, keeping the response so you have the review's `id`.
+
+Chain steps 3 and 4 with `&&`, so a failed check or a `jq` error stops the POST. Otherwise an empty request could still be sent.
 
 ```bash
 dir="$(mktemp -d)"
 cat > "$dir/body.md" <<'EOF'
 <body>
 EOF
-cat > "$dir/comments.json" <<'EOF'
-[ {"path": "<path>", "line": <line>, "side": "RIGHT", "body": "<comment>"} ]
+: > "$dir/comments.jsonl"   # stays empty when there are no inline comments
+
+# Repeat for each inline comment. For a range, add --argjson start <start_line>
+# and append + {start_line: $start, start_side: "RIGHT"} to the filter.
+cat > "$dir/c1.md" <<'EOF'
+<comment, as many lines as needed>
 EOF
-gh pr view <n> --repo <owner>/<repo> --json headRefOid --jq .headRefOid   # must match step 1
+jq -nc --arg path "<path>" --argjson line <line> --rawfile body "$dir/c1.md" \
+  '{path: $path, line: $line, side: "RIGHT", body: $body}' >> "$dir/comments.jsonl"
+
+[ "$(gh pr view <n> --repo <owner>/<repo> --json headRefOid --jq .headRefOid)" = "<headRefOid>" ] &&
 jq -n --arg sha "<headRefOid>" --arg event "<APPROVE|COMMENT>" \
-  --rawfile body "$dir/body.md" --slurpfile comments "$dir/comments.json" \
-  '{commit_id: $sha, event: $event, body: $body, comments: ($comments[0] // [])}' > "$dir/payload.json"
+  --rawfile body "$dir/body.md" --slurpfile comments "$dir/comments.jsonl" \
+  '{commit_id: $sha, event: $event, body: $body, comments: ($comments | flatten(1))}' > "$dir/payload.json" &&
 gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input "$dir/payload.json" --jq '{id, state, html_url}'
 ```
+
+If the head check fails, nothing is sent: go back to step 3 with the new commits.
 
 #### Errors
 
