@@ -101,11 +101,11 @@ Leave out empty sections. Don't repeat the whole inline comment in the body: a o
 3. Check `headRefOid` again just before sending. If it differs from the one you noted in workflow step 1 (*Identify the PR*), someone pushed during the review. Stop and tell the user. Then review the new commits (workflow step 2) and place the findings again (workflow step 3, *Place each finding*).
 4. Build the request and send it, keeping the response so you have the review's `id`.
 
-Run the whole snippet below as **one** shell command. Shell variables such as `$dir` don't carry over between separate tool calls, so splitting it loses the files. If you must split it, replace `$dir` with the literal path the snippet prints as `dir:`.
+Run the whole snippet below as **one** shell command. Shell variables such as `$dir` don't carry over between separate tool calls, so splitting it loses the files. If you must split it, replace `$dir` with the literal path the snippet prints as `dir:`, and use the printed `marker:` value. `set -e` and the subshell don't carry over either, so check each step's exit status yourself before the POST.
 
 The snippet prints three lines to note:
 - `dir:` the temp directory with the files
-- `marker:` a unique ID, hidden in the review body as an HTML comment, that identifies this review if the POST fails
+- `marker:` a unique ID, added to the review body as an HTML comment, that identifies this review if the POST fails. GitHub hides it on the rendered page, but it still shows in the raw body, for example via the API or when someone edits the review.
 - `sending review`, printed just before the POST, so you can tell whether a failure came before the POST or during it
 
 The snippet runs in a subshell, `( ... )`, with `set -e`. Any failing step, for example a comment's `jq` on an empty `<line>`, stops it before the POST, so no comment is dropped silently and no empty request is sent. The subshell keeps `set -e` from staying on in the rest of the shell. Run nothing else in the same call: step 6 goes in a separate call.
@@ -118,7 +118,7 @@ echo "dir: $dir" >&2
 cat > "$dir/body.md" <<'EOF'
 <body>
 EOF
-run="review-run-$(date +%s)-$RANDOM"
+run="review-run-$(date +%s)-$(od -An -N4 -tx4 /dev/urandom | tr -d ' ')"
 printf '\n<!-- %s -->\n' "$run" >> "$dir/body.md"   # hidden on GitHub; identifies this review
 echo "marker: $run" >&2
 : > "$dir/comments.jsonl"   # stays empty when there are no inline comments
@@ -160,7 +160,7 @@ If it prints `head moved: nothing sent`, tell the user, review the new commits (
     gh api repos/<owner>/<repo>/pulls/<n>/reviews --paginate \
       --jq '.[] | select(.body | contains("<marker>")) | {id, state, commit_id}'
     ```
-    If it finds a review, that one is yours: go to step 6 and verify it instead of posting again. If it finds none, run the snippet again. It makes a new marker.
+    If it finds a review, that one is yours: go to step 6 and verify it instead of posting again. If it finds none, GitHub may still be creating it after a timeout: wait about 30 seconds and search once more. Only if that also finds none, run the snippet again. It makes a new marker.
 
     Match on the marker, not on the verdict line or the commit. Others may post as the same account, for example a shared bot used by every teammate's agent, and their reviews can have the same first line on the same commit.
 
@@ -180,6 +180,8 @@ Check that:
 - the state is `APPROVED` or `COMMENTED`, never `CHANGES_REQUESTED`
 - one comment came back for each one you sent, each on the `path` and `original_line` you gave, and, for a range, the `original_start_line` you gave as `start_line`
 - the body shows its backticks and `path:line` references intact
+
+When all checks pass, delete the temp directory: `rm -r <dir>`, using the path printed as `dir:`.
 
 ## Report
 
