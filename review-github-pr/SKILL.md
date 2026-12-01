@@ -1,6 +1,6 @@
 ---
 name: review-github-pr
-description: Review a GitHub pull request and submit it as one formal review, with inline comments on the changed lines, a summary body, and a verdict of APPROVE or COMMENT, never REQUEST_CHANGES because that blocks merging. Use when the user asks to review a PR, including "review PR 34", "review this PR with inline comments" or "give PR 34 a full review".
+description: Review a GitHub pull request and submit it as one formal review, with inline comments on the changed lines, a summary body, and a verdict of APPROVE or COMMENT, never REQUEST_CHANGES because that blocks merging. Use when the user asks to review a PR, "review this PR with inline comments" or "give this PR a full review".
 ---
 
 # Review GitHub PR
