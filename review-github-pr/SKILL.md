@@ -96,43 +96,42 @@ Leave out empty sections. Don't repeat the whole inline comment in the body: a o
 
 #### Send it as one request
 
-1. Write the body to a file with a **quoted** heredoc (`<<'EOF'`). Inside `"..."`, the shell would run backticks as commands and expand `$`, which garbles the body.
-2. Write each inline comment the same way, to its own file, and let `jq` turn it into JSON. Never write the JSON by hand: a comment usually runs over several lines, and a JSON string can't hold a raw line break.
-3. Check `headRefOid` again just before sending. If it differs from the one you noted in workflow step 1 (*Identify the PR*), someone pushed during the review. Stop and tell the user. Then review the new commits (workflow step 2) and place the findings again (workflow step 3, *Place each finding*).
-4. Build the request and send it, keeping the response so you have the review's `id`.
+Check `headRefOid` again just before sending, and send the body and all inline comments in one request. The snippet below does both.
 
-Run the whole snippet below as **one** shell command. Shell variables such as `$dir` don't carry over between separate tool calls, so splitting it loses the files. If you must split it, replace `$dir` with the literal path the snippet prints as `dir:`, and use the printed `marker:` value. `set -e` and the subshell don't carry over either, so check each step's exit status yourself before the POST.
+Fill in the `<placeholders>` and run the snippet below as **one** Bash call. Variables and error handling don't carry over between calls. Run nothing else in that call: step 6 goes in a separate one.
 
-The snippet prints three lines to note:
+How the snippet protects the review:
+- **`bash -e <<'REVIEW_SNIPPET_END'`** runs it in a fresh shell that stops at the first failing command, before anything is sent. Don't use `set -e` or `( set -e ... )` instead. Claude Code's Bash tool runs each command inside an `&&` list, where bash ignores `set -e`. A failed comment would then be dropped silently, and the review posted without it.
+- **Quoted heredocs** such as `<<'BODY_END_7d2f'` keep backticks, `$` and quotes as plain text. **`jq --rawfile`** turns each comment, including line breaks, into valid JSON. Never write the JSON by hand.
+- **Unusual delimiters.** A heredoc ends at the first line that is exactly its delimiter, and everything after that runs as shell commands. So never use `EOF`. If your review text contains a line equal to one of the delimiters, for example because it quotes this snippet, rename that delimiter.
+- **The head check** stops it with `head moved: nothing sent` if someone pushed since workflow step 1.
+
+It prints three lines to note:
 - `dir:` the temp directory with the files
-- `marker:` a unique ID, added to the review body as an HTML comment, that identifies this review if the POST fails. GitHub hides it on the rendered page, but it still shows in the raw body, for example via the API or when someone edits the review.
-- `sending review`, printed just before the POST, so you can tell whether a failure came before the POST or during it
-
-The snippet runs in a subshell, `( ... )`, with `set -e`. Any failing step, for example a comment's `jq` on an empty `<line>`, stops it before the POST, so no comment is dropped silently and no empty request is sent. The subshell keeps `set -e` from staying on in the rest of the shell. Run nothing else in the same call: step 6 goes in a separate call.
+- `marker:` a unique ID, added to the body as an HTML comment, that identifies this review if the POST fails. GitHub hides it on the rendered page, but it shows in the raw body, for example via the API or when someone edits the review.
+- `sending review`, just before the POST, so you can tell whether a failure came before the POST or during it
 
 ```bash
-(
-set -e
-dir="$(mktemp -d)"   # left in place for debugging; delete it once the review is verified
+bash -e <<'REVIEW_SNIPPET_END'
+dir="$(mktemp -d)"   # left in place for debugging; step 6 deletes it
 echo "dir: $dir" >&2
-cat > "$dir/body.md" <<'EOF'
+cat > "$dir/body.md" <<'BODY_END_7d2f'
 <body>
-EOF
+BODY_END_7d2f
 run="review-run-$(date +%s)-$(od -An -N4 -tx4 /dev/urandom | tr -d ' ')"
-printf '\n<!-- %s -->\n' "$run" >> "$dir/body.md"   # hidden on GitHub; identifies this review
+printf '\n<!-- %s -->\n' "$run" >> "$dir/body.md"
 echo "marker: $run" >&2
 : > "$dir/comments.jsonl"   # stays empty when there are no inline comments
 
-# Repeat for each inline comment. For a range, add --argjson start <start_line>
-# and append + {start_line: $start, start_side: "RIGHT"} to the filter.
-cat > "$dir/c1.md" <<'EOF'
+# Repeat for each inline comment, with c2.md, c3.md and so on. For a range,
+# add --argjson start <start_line> and append
+# + {start_line: $start, start_side: "RIGHT"} to the filter.
+cat > "$dir/c1.md" <<'COMMENT_END_7d2f'
 <comment, as many lines as needed>
-EOF
+COMMENT_END_7d2f
 jq -nc --arg path "<path>" --argjson line <line> --rawfile body "$dir/c1.md" \
   '{path: $path, line: $line, side: "RIGHT", body: $body}' >> "$dir/comments.jsonl"
 
-# Fetch on its own line, so set -e catches a failed gh call instead of
-# reporting it as "head moved".
 head="$(gh pr view <n> --repo <owner>/<repo> --json headRefOid --jq .headRefOid)"
 [ "$head" = "<headRefOid>" ] || { echo "head moved: nothing sent" >&2; exit 1; }
 jq -n --arg sha "<headRefOid>" --arg event "<APPROVE|COMMENT>" \
@@ -140,10 +139,13 @@ jq -n --arg sha "<headRefOid>" --arg event "<APPROVE|COMMENT>" \
   '{commit_id: $sha, event: $event, body: $body, comments: ($comments | flatten(1))}' > "$dir/payload.json"
 echo "sending review" >&2
 gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input "$dir/payload.json" --jq '{id, state, html_url}'
-)
+REVIEW_SNIPPET_END
 ```
 
-If it prints `head moved: nothing sent`, tell the user, review the new commits (workflow step 2), place the findings again (workflow step 3), and replace `<headRefOid>` with the new head before running the snippet again. Otherwise it prints "head moved" every time.
+If it prints `head moved: nothing sent`, tell the user the PR changed during the review, then carry on:
+1. Review the new commits (workflow step 2).
+2. Place the findings again (workflow step 3).
+3. Replace `<headRefOid>` with the new head, and run the snippet again.
 
 #### Errors
 
@@ -160,7 +162,7 @@ If it prints `head moved: nothing sent`, tell the user, review the new commits (
     gh api repos/<owner>/<repo>/pulls/<n>/reviews --paginate \
       --jq '.[] | select(.body | contains("<marker>")) | {id, state, commit_id}'
     ```
-    If it finds a review, that one is yours: go to step 6 and verify it instead of posting again. If it finds none, GitHub may still be creating it after a timeout: wait about 30 seconds and search once more. Only if that also finds none, run the snippet again. It makes a new marker.
+    If it finds a review, that one is yours: go to step 6 and verify it instead of posting again. If it finds none, GitHub may still be creating it after a timeout: search once more in a separate call, about 30 seconds later. Only if that also finds none, run the snippet again. It makes a new marker.
 
     Match on the marker, not on the verdict line or the commit. Others may post as the same account, for example a shared bot used by every teammate's agent, and their reviews can have the same first line on the same commit.
 
