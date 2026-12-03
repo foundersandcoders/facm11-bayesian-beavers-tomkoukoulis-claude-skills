@@ -38,12 +38,26 @@ Compare by meaning, not exact wording. An existing issue can describe the same p
 GitHub search can lag behind new issues, so an issue created a moment earlier may not show up in it. So also check the full list of issues, open and closed, which is not a search. Fetch that list once per run, before the first title, and save it to a named file; every title is checked against that file. `gh issue list --limit` stops at its limit, so page through the API instead (it skips pull requests):
 
 ```bash
-if [ -n "$CLAUDE_JOB_DIR" ]; then mkdir -p "$CLAUDE_JOB_DIR/tmp" && issues_file="$CLAUDE_JOB_DIR/tmp/existing-issues.txt"; else issues_file=$(mktemp); fi
-gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq '.[] | select(has("pull_request") | not) | "#\(.number) \(.state) \(.title)"' > "$issues_file"
+issues_file=""
+if [ -n "$CLAUDE_JOB_DIR" ] && mkdir -p "$CLAUDE_JOB_DIR/tmp"; then
+  issues_file="$CLAUDE_JOB_DIR/tmp/existing-issues.txt"
+else
+  issues_file=$(mktemp) || { echo "Could not create a file for the issue list; stop the run and create no issues." >&2; exit 1; }
+fi
+if ! gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq '.[] | select(has("pull_request") | not) | "#\(.number) \(.state) \(.title)"' > "$issues_file"; then
+  echo "Fetching the issue list failed; stop the duplicate check and create no issues." >&2
+  exit 1
+fi
+if [ ! -s "$issues_file" ]; then
+  echo "The issue list is empty; stop the duplicate check and create no issues." >&2
+  exit 1
+fi
 echo "$issues_file"
 ```
 
 The command prints the file's path. Use that path in every later check, for example `grep -i "<key words>" <path printed above>`, and compare by meaning as in the search above.
+
+If the fetch fails or the list is empty, the duplicate check has not run. Don't continue to step 3 or create any issue until the list is fetched successfully.
 
 Do this even when the search finds nothing. Also check each title against the titles created earlier in this run, so two findings that describe the same problem in one batch don't both get created.
 
