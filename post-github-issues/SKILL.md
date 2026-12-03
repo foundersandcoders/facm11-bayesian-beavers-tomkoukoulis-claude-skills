@@ -143,7 +143,7 @@ fi
 
    The search is only a quick look; the decision in item 3 comes from the re-check file, which stays separate from the saved list and the issue-list file.
 
-3. A hit counts as found only if both of these hold: its `title` equals the intended title exactly, character for character (a similar or fuzzy match does not count), and its `number` is greater than the highest `number` in the step 2 issue-list file, since numbers up to that one were already there before this run. Run the check below in one Bash call. Put the intended title in a quoted heredoc, as in step 4, so backticks, `$` and quotes stay literal. Copy `<re-check path>` and `<issue-list path>` literally from the earlier outputs, because shell variables don't carry over. The threshold is the highest `number` in the issue-list file, or 0 when that file is empty, so any number counts.
+3. A hit is a possible match only if both of these hold: its `title` equals the intended title exactly, character for character (a similar or fuzzy match does not count), and its `number` is greater than the highest `number` in the step 2 issue-list file, since numbers up to that one were already there before this run. Run the check below in one Bash call. Put the intended title in a quoted heredoc, as in step 4, so backticks, `$` and quotes stay literal. Copy `<re-check path>` and `<issue-list path>` literally from the earlier outputs, because shell variables don't carry over. The threshold is the highest `number` in the issue-list file, or 0 when that file is empty, so any number counts.
 
 ```bash
 title=$(cat <<'TITLE_END'
@@ -154,7 +154,7 @@ threshold=$(jq -s 'map(.number) | max // 0' "<issue-list path>")
 jq -r --arg t "$title" --argjson n "$threshold" 'select(.title == $t and .number > $n) | "\(.number) https://github.com/<owner>/<repo>/issues/\(.number)"' "<re-check path>"
 ```
 
-If the command prints a line, the issue was created: append that URL and the intended title to the saved-URLs file, and report it as created, not failed. If it prints nothing after the wait, report the title as unconfirmed, not failed, with the error. Tell the user to check the repo on GitHub for that title before retrying it. If a check cannot run, also report the title as unconfirmed. In every case, don't retry the create automatically.
+If the command prints a line, do not record it as created: the hit may be an issue someone else filed during the 30-second window, and this check cannot tell them apart. Don't append it to the saved-URLs file, and don't comment on, edit or close it. Report it as `possible match: #N <url>, check it before retrying`, and leave it to the user. If it prints nothing after the wait, report the title as unconfirmed, not failed, with the error. Tell the user to check the repo on GitHub for that title before retrying it. If a check cannot run, also report the title as unconfirmed. In every case, don't retry the create automatically.
 
 Still verify, report and clean up the issues already created, as in steps 5 and 6.
 
@@ -176,6 +176,7 @@ First make sure the create loop has exited. In a foreground run that is when the
 
 - Each issue created, with its number, title and link: read them from the saved-URLs file at `<saved-URLs path>` (written in step 4).
 - Each finding skipped as a duplicate, with the existing issue number.
+- Each possible match found by a re-check, as `possible match: #N <url>, check it before retrying`. These are not in the saved-URLs file and are not counted as created.
 - Anything you did not create, and why.
 
 Then, after the report and only once the loop has exited, delete the issue-list file from step 2, the re-check file from step 4 if one was set up, and the saved-URLs file from step 4 with `rm -f "<issue-list path>"`, `rm -f "<re-check path>"` and `rm -f "<saved-URLs path>"`. This runs whether the run finished or stopped early, and it also removes the `mktemp` fallback files, which would otherwise stay in `/tmp`.
