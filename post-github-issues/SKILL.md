@@ -116,45 +116,7 @@ cat >> "<saved-URLs path>" <<'URL_END_<random>'
 URL_END_<random>
 ```
 
-**If a `gh issue create` fails**, stop the loop: create no more issues, and don't retry the same title automatically. If gh printed a clean rejection, report the failed title and the error. If it timed out or lost its connection, the issue may still have been created, so check GitHub before reporting it as failed:
-
-1. Set up a re-check file with its own path, the same way step 2 sets up its file but under the name `existing-issues-recheck.txt`, so the saved list is not overwritten. Run this once, since a run stops at its first failed create, and copy the printed path:
-
-```bash
-if [ -n "$CLAUDE_JOB_DIR" ] && mkdir -p "$CLAUDE_JOB_DIR/tmp"; then
-  recheck_file="$CLAUDE_JOB_DIR/tmp/existing-issues-recheck.txt"
-else
-  recheck_file=$(mktemp) || { echo "Could not create a file for the re-check; report the failed title as unconfirmed and create no more issues." >&2; exit 1; }
-fi
-echo "$recheck_file"
-```
-
-2. Wait 30 seconds, since search and the full list can lag behind a new issue. Don't use a foreground `sleep`, because the Bash tool blocks it. Instead, run `sleep 30` as its own Bash call with `run_in_background` set to true, and run nothing else until that call reports that it has exited. Then, in the next Bash call, search for the title with `gh issue list --repo <owner>/<repo> --state all --search "<title> in:title" --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'`.
-
-   Then, in its own Bash call, fetch the full list again with the complete command below. It writes only to the re-check path copied from item 1, and it has its own fetch-failure handling. Don't run the path setup block again, and don't copy the step 2 wrapper: this command stands alone.
-
-```bash
-if ! gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq 'def scan_line($s; $open): if $open then ($s | split("-->")) as $p | if ($p | length) < 2 then {open: true, text: ""} else scan_line($p[1:] | join("-->"); false) end else ($s | split("<!--")) as $p | if ($p | length) < 2 then {open: false, text: $s} else ($p[0]) as $pre | (scan_line($p[1:] | join("<!--"); true) | .text = $pre + .text) end end; .[] | select(has("pull_request") | not) | {number, state, title, body: ((.body // "") | split("\n") | reduce .[] as $l ({open: false, lines: []}; . as $st | scan_line($l | gsub("^\\s+|\\s+$"; ""); $st.open) as $r | {open: $r.open, lines: (.lines + [$r.text])}) | .lines | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != "" and (test("^#+ ") | not))) | (.[0] // "") | .[0:200])} | tojson' > "<re-check path>"; then
-  echo "Fetching the re-check list failed; report the title as unconfirmed and create no more issues." >&2
-  rm -f "<re-check path>"
-  exit 1
-fi
-```
-
-   The search is only a quick look; the decision in item 3 comes from the re-check file, which stays separate from the saved list and the issue-list file.
-
-3. A hit is a possible match only if both of these hold: its `title` equals the intended title exactly, character for character (a similar or fuzzy match does not count), and its `number` is greater than the highest `number` in the step 2 issue-list file, since numbers up to that one were already there before this run. Run the check below in one Bash call. Put the intended title in a quoted heredoc, as in step 4, so backticks, `$` and quotes stay literal. Copy `<re-check path>` and `<issue-list path>` literally from the earlier outputs, because shell variables don't carry over. The threshold is the highest `number` in the issue-list file, or 0 when that file is empty, so any number counts.
-
-```bash
-title=$(cat <<'TITLE_END'
-<intended title>
-TITLE_END
-)
-threshold=$(jq -s 'map(.number) | max // 0' "<issue-list path>")
-jq -r --arg t "$title" --argjson n "$threshold" 'select(.title == $t and .number > $n) | "\(.number) https://github.com/<owner>/<repo>/issues/\(.number)"' "<re-check path>"
-```
-
-If the command prints a line, do not record it as created: the hit may be an issue someone else filed during the 30-second window, and this check cannot tell them apart. Don't append it to the saved-URLs file, and don't comment on, edit or close it. Report it as `possible match: #N <url>, check it before retrying`, and leave it to the user. If it prints nothing after the wait, report the title as unconfirmed, not failed, with the error. Tell the user to check the repo on GitHub for that title before retrying it. If a check cannot run, also report the title as unconfirmed. In every case, don't retry the create automatically.
+**If a `gh issue create` fails or times out**, stop the loop: create no more issues, and don't retry that title automatically. Report the failed title and gh's error. Tell the user to check the repo on GitHub for that title before retrying it, since a timed-out create may still have made the issue.
 
 Still verify, report and clean up the issues already created, as in steps 5 and 6.
 
@@ -176,7 +138,7 @@ First make sure the create loop has exited. In a foreground run that is when the
 
 - Each issue created, with its number, title and link: read them from the saved-URLs file at `<saved-URLs path>` (written in step 4).
 - Each finding skipped as a duplicate, with the existing issue number.
-- Each possible match found by a re-check, as `possible match: #N <url>, check it before retrying`. These are not in the saved-URLs file and are not counted as created.
+- A failed create, with its title and gh's error, and the note that the user should check the repo for that title before retrying it. It is not in the saved-URLs file and is not counted as created.
 - Anything you did not create, and why.
 
-Then, after the report and only once the loop has exited, delete the issue-list file from step 2, the re-check file from step 4 if one was set up, and the saved-URLs file from step 4 with `rm -f "<issue-list path>"`, `rm -f "<re-check path>"` and `rm -f "<saved-URLs path>"`. This runs whether the run finished or stopped early, and it also removes the `mktemp` fallback files, which would otherwise stay in `/tmp`.
+Then, after the report and only once the loop has exited, delete the issue-list file from step 2 and the saved-URLs file from step 4 with `rm -f "<issue-list path>"` and `rm -f "<saved-URLs path>"`. This runs whether the run finished or stopped early, and it also removes the `mktemp` fallback files, which would otherwise stay in `/tmp`.
