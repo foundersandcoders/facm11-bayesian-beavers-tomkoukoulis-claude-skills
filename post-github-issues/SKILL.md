@@ -45,7 +45,7 @@ if [ -n "$CLAUDE_JOB_DIR" ] && mkdir -p "$CLAUDE_JOB_DIR/tmp"; then
 else
   issues_file=$(mktemp) || { echo "Could not create a file for the issue list; stop the run and create no issues." >&2; exit 1; }
 fi
-if ! gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq '.[] | select(has("pull_request") | not) | "#\(.number) \(.state) \(.title) | \((.body // "") | split("\n") | map(gsub("^\\s+|\\s+$"; "")) | reduce .[] as $l ({in_comment: false, lines: []}; if .in_comment then (if ($l | contains("-->")) then .in_comment = false else . end) elif ($l | startswith("<!--")) then (if ($l | contains("-->")) then . else .in_comment = true end) else .lines += [$l] end) | .lines | map(select(. != "" and (test("^#+ ") | not))) | (.[0] // "") | .[0:200])"' > "$issues_file"; then
+if ! gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq 'def scan($s; $open): if $open then ($s | split("-->")) as $p | if ($p | length) < 2 then {open: true, text: ""} else scan($p[1:] | join("-->"); false) end else ($s | split("<!--")) as $p | if ($p | length) < 2 then {open: false, text: $s} else ($p[0]) as $pre | (scan($p[1:] | join("<!--"); true) | .text = $pre + .text) end end; .[] | select(has("pull_request") | not) | "#\(.number) \(.state) \(.title) | \((.body // "") | split("\n") | reduce .[] as $l ({open: false, lines: []}; . as $st | scan($l | gsub("^\\s+|\\s+$"; ""); $st.open) as $r | {open: $r.open, lines: (.lines + [$r.text])}) | .lines | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != "" and (test("^#+ ") | not))) | (.[0] // "") | .[0:200])"' > "$issues_file"; then
   echo "Fetching the issue list failed; stop the duplicate check and create no issues." >&2
   exit 1
 fi
@@ -115,7 +115,7 @@ cat >> "<saved-URLs path>" <<'URL_END_<random>'
 URL_END_<random>
 ```
 
-**Many issues:** a run that creates more than a few issues can pass the Bash time limit. Run the loop in the background, tell the user it has started, and report when it finishes. The background run can still report the issues it created from the saved-URLs file at `<saved-URLs path>`.
+**Many issues:** a run that creates more than a few issues can pass the Bash time limit. Run the loop in the background, tell the user it has started, and report when it finishes. A background run reports only after the loop has exited (step 6), then lists the issues it created from the saved-URLs file at `<saved-URLs path>`.
 
 ### 5. Verify
 
