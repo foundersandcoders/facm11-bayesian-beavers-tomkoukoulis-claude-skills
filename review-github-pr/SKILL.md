@@ -22,14 +22,15 @@ The verdict and the event you send can differ: see "Choose the event" in step 5.
 ### 1. Identify the PR
 
 - Accept a number, URL or branch. Without a repo, use the current directory's repo.
-- Get the details, and note `headRefOid`, `author.login`, `isDraft` and your own login:
+- Get the details, and note `headRefOid`, `author.login` and `isDraft`:
   ```bash
   gh pr view <n> --repo <owner>/<repo> --json number,url,state,isDraft,author,headRefOid,baseRefName,title,body
-  gh api user --jq .login   # the account the review will be posted as
   ```
 - If the PR is closed or merged, stop and tell the user.
-- Look for earlier reviews from your account:
+- If the PR is a draft, review it anyway, but the event will be `COMMENT` (see "Choose the event" in step 5).
+- Get your own login, the account the review will be posted as, and look for earlier reviews from it:
   ```bash
+  gh api user --jq .login
   gh api repos/<owner>/<repo>/pulls/<n>/reviews --paginate \
     --jq '.[] | select(.user.login == "<your login>") | {id, state, commit_id}'
   ```
@@ -54,7 +55,7 @@ An inline comment can only go on a line inside a diff hunk. Otherwise GitHub rej
   - Count down the hunk from `c`. Each context line (starting with a space) and each `+` line takes the next number.
   - `-` lines take no number, and neither does `\ No newline at end of file`.
   - Only the numbered lines can take a comment. If `d` is 0, the hunk has none.
-- If a finding's line is commentable, make it an inline comment: `{path, line, side: "RIGHT", body}`. Use the file's current `filename`, which for a renamed file is the new name.
+- If a finding's line is commentable, make it an inline comment: `{path, line, side: "RIGHT", body}`. This applies to **every** finding, including minor and cosmetic ones: don't leave a finding only in the body because it seems too small. Use the file's current `filename`, which for a renamed file is the new name.
 - For a range, add `start_line` and `start_side: "RIGHT"`. `start_line` must be lower than `line`, and both must be in the same hunk.
 - Put the finding in the review body instead when:
   - its line is outside every hunk, or it is about a file the PR didn't touch
@@ -76,12 +77,14 @@ Keep it short:
 1. `<path>:<line>`: <one line>  (marked "(inline)" when there is an inline comment)
 
 **Non-blocking**
-- ...
+- `<path>:<line>`: <one line>  (marked "(inline)" when there is an inline comment)
 
 **Not checked:** <anything you didn't run or verify, for example "did not run the Docker build">
 ```
 
 Leave out empty sections. Don't repeat the whole inline comment in the body: a one-line pointer is enough.
+
+Before submitting, check every finding in the body. If its `path:line` is commentable (step 3), make it an inline comment, and mark it "(inline)" as the template above says. A submitted review can't take more comments, so a finding missed here stays body-only.
 
 ### 5. Submit
 
@@ -99,7 +102,7 @@ Leave out empty sections. Don't repeat the whole inline comment in the body: a o
 Send the body and all inline comments in one request with the snippet below. Fill in the `<placeholders>` and run the snippet below as **one** Bash call. Run nothing else in that call: step 6 goes in a separate one.
 
 How the snippet protects the review:
-- **`bash -e <<'REVIEW_SNIPPET_END'`** runs it in a fresh shell that stops at the first failing command, before anything is sent. Don't use `set -e` or `( set -e ... )` instead. Claude Code's Bash tool runs each command inside an `&&` list, where bash ignores `set -e`. A failed comment would then be dropped silently, and the review posted without it. The script itself arrives on stdin, so no command inside it may read stdin without its own pipe or redirect. Examples are a bare `cat` or `read`, or `gh api --input -` with nothing piped in. Such a command silently swallows the rest of the script and still exits 0. Piping into a command, as in `jq … | gh api --input -`, is fine.
+- **`bash -e <<'REVIEW_SNIPPET_END'`** runs it in a fresh shell that stops at the first failing command, before anything is sent. Don't use `set -e` or `( set -e ... )` instead. Claude Code's Bash tool runs each command inside an `&&` list, where bash ignores `set -e`. A failed comment would then be dropped silently, and the review posted without it. The script itself arrives on stdin, so a command inside it that reads stdin without its own pipe or redirect takes the rest of the script as its input. Checked: a bare `gh api --input -` with nothing piped in read the following lines as its request body, and those lines did not run. Piping a body in, as in `jq … | gh api --input -`, is fine.
 - **Quoted heredocs** such as `<<'BODY_END_7d2f'` keep backticks, `$` and quotes as plain text. **`jq --rawfile`** turns each comment, including line breaks, into valid JSON. Never write the JSON by hand.
 - **Unusual delimiters.** A heredoc ends at the first line that is exactly its delimiter, and everything after that runs as shell commands. So never use `EOF`. If your review text contains a line equal to one of the delimiters, for example because it quotes this snippet, rename that delimiter.
 - **The head check** stops it with `head moved: nothing sent` if someone pushed since workflow step 1.
