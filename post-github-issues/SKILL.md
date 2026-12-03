@@ -129,8 +129,19 @@ fi
 echo "$recheck_file"
 ```
 
-2. Wait 30 seconds, since search and the full list can lag behind a new issue: `sleep 30`. Then search for the title with `gh issue list --repo <owner>/<repo> --state all --search "<title> in:title" --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'`. Then fetch the full list again with the `gh api --paginate` command from step 2, changing only its output to `> "<re-check path>"` (don't run the path setup block again).
-3. A hit counts as found only if both of these hold: its title equals the intended title exactly, character for character (a similar or fuzzy match does not count), and its number is greater than the highest `number` in the step 2 issue-list file at `<issue-list path>`, since numbers up to that one were already there before this run. Copy `<issue-list path>` literally from the step 2 output, the same as the other paths, because shell variables don't carry over. If that file is empty, the threshold is 0, so any number counts as higher. Read the title from the field itself: for a full-list line (a JSON object), use its `title` field, which is exact even when the title contains ` | `; for a search line (`#N state title`), take the text after `#N state `. If a qualifying hit is found, the issue was created: give its URL as `https://github.com/<owner>/<repo>/issues/<number>`, append that URL and title to the saved-URLs file, and report it as created, not failed. If no hit qualifies after the wait, report the title as unconfirmed, not failed, with the error. Tell the user to check the repo on GitHub for that title before retrying it. If a check cannot run, also report the title as unconfirmed. In every case, don't retry the create automatically.
+2. Wait 30 seconds, since search and the full list can lag behind a new issue. Don't use a foreground `sleep`, because the Bash tool blocks it. Instead, run `sleep 30` as its own Bash call with `run_in_background` set to true, and run nothing else until that call reports that it has exited. Then, in the next Bash call, search for the title with `gh issue list --repo <owner>/<repo> --state all --search "<title> in:title" --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'`, and fetch the full list again with the `gh api --paginate` command from step 2, changing only its output to `> "<re-check path>"` (don't run the path setup block again). The search is only a quick look; the decision in item 3 comes from the re-check file.
+3. A hit counts as found only if both of these hold: its `title` equals the intended title exactly, character for character (a similar or fuzzy match does not count), and its `number` is greater than the highest `number` in the step 2 issue-list file, since numbers up to that one were already there before this run. Run the check below in one Bash call. Put the intended title in a quoted heredoc, as in step 4, so backticks, `$` and quotes stay literal. Copy `<re-check path>` and `<issue-list path>` literally from the earlier outputs, because shell variables don't carry over. The threshold is the highest `number` in the issue-list file, or 0 when that file is empty, so any number counts.
+
+```bash
+title=$(cat <<'TITLE_END'
+<intended title>
+TITLE_END
+)
+threshold=$(jq -s 'map(.number) | max // 0' "<issue-list path>")
+jq -r --arg t "$title" --argjson n "$threshold" 'select(.title == $t and .number > $n) | "\(.number) https://github.com/<owner>/<repo>/issues/\(.number)"' "<re-check path>"
+```
+
+If the command prints a line, the issue was created: append that URL and the intended title to the saved-URLs file, and report it as created, not failed. If it prints nothing after the wait, report the title as unconfirmed, not failed, with the error. Tell the user to check the repo on GitHub for that title before retrying it. If a check cannot run, also report the title as unconfirmed. In every case, don't retry the create automatically.
 
 Still verify, report and clean up the issues already created, as in steps 5 and 6.
 
