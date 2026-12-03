@@ -47,13 +47,13 @@ query($owner: String!, $repo: String!, $number: Int!, $after: String) {
 }'
 ```
 
-The first page takes no `after`. While `hasNextPage` is true, run the same command again with `-F after=<endCursor>` from the last page. Write the first page to `/tmp/pr<n>-pages.jsonl` with `>`, which clears any pages left by an earlier run on the same PR, and append each later page with `>>`. Shell variables don't carry between Bash calls, so the file is how the pages reach later steps. When every page is in, keep the unresolved threads:
+The first page takes no `after`. While `hasNextPage` is true, run the same command again with `-F after=<endCursor>` from the last page. Use these two file names for the whole skill, with `<owner>`, `<repo>` and `<n>` filled in: pages go to `/tmp/<owner>__<repo>__pr<n>-pages.jsonl`, and open threads go to `/tmp/<owner>__<repo>__pr<n>-open.json`. The `__` separator keeps names from different repos apart, because GitHub owner names have no underscores. Write the first page to `/tmp/<owner>__<repo>__pr<n>-pages.jsonl` with `>`, which clears any pages left by an earlier run on the same PR, and append each later page with `>>`. Shell variables don't carry between Bash calls, so the file is how the pages reach later steps. When every page is in, keep the unresolved threads:
 
 ```bash
-jq -s '[.[].data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)]' /tmp/pr<n>-pages.jsonl > /tmp/pr<n>-open.json
+jq -s '[.[].data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)]' /tmp/<owner>__<repo>__pr<n>-pages.jsonl > /tmp/<owner>__<repo>__pr<n>-open.json
 ```
 
-`/tmp/pr<n>-open.json` is the array of unresolved threads. To get one thread in a later call, use its `id` from step 2: `jq -c --arg id <thread id> '.[] | select(.id == $id)' /tmp/pr<n>-open.json`.
+`/tmp/<owner>__<repo>__pr<n>-open.json` is the array of unresolved threads. To get one thread in a later call, use its `id` from step 2: `jq -c --arg id <thread id> '.[] | select(.id == $id)' /tmp/<owner>__<repo>__pr<n>-open.json`.
 
 Read the first comment of each thread for the finding. The first comment is the finding, and `comments(first: 50)` is enough to see it and any replies. If `totalCount` is over 50, the replies past the first 50 aren't listed, so the reply check in step 4 can't see them: treat that thread as unsure and leave it open.
 
@@ -68,7 +68,7 @@ For each unresolved thread:
    gh api -H 'Accept: application/vnd.github.raw' "repos/<owner>/<repo>/contents/$path_enc?ref=<headRefOid>" | cat -n | sed -n '<start>,<end>p'
    ```
    If the output is empty, the file couldn't be read: leave the thread open as Unsure.
-   If the code moved, search for it in the same file. If the search finds exactly one match, that is the code. If it finds several, stop and leave the thread open as Unsure, unless exactly one of the matches is the same finding. If `path` no longer exists at the head, look at the PR's file list (`gh api --paginate repos/<owner>/<repo>/pulls/<n>/files`) to see whether it was renamed or removed. A rename gives a `previous_filename`.
+   If the code moved, search for it in the same file. If the search finds exactly one match, that is the code. If it finds several, the code is not identified: leave the thread open as Unsure and name each candidate line in the report. If `path` no longer exists at the head, look at the PR's file list (`gh api --paginate repos/<owner>/<repo>/pulls/<n>/files`) to see whether it was renamed or removed. A rename gives a `previous_filename`.
 3. Decide one of:
    - **Fixed**: the code at the head no longer has the problem. Find the commit that made the change. List the commits that touched the file up to the head, newest first, with every page. The `path=` filter doesn't follow renames, so if the file has a `previous_filename`, list that name as well:
      ```bash
@@ -92,7 +92,7 @@ Handle each thread in one Bash call, because shell variables don't carry between
 ```bash
 thread_id=<thread id>
 body=<reply text, from the case below>
-thread=$(jq -c --arg id "$thread_id" '.[] | select(.id == $id)' /tmp/pr<n>-open.json)
+thread=$(jq -c --arg id "$thread_id" '.[] | select(.id == $id)' /tmp/<owner>__<repo>__pr<n>-open.json)
 me=$(gh api user --jq .login)
 if printf '%s' "$thread" | jq -e --arg me "$me" --arg body "$body" 'any(.comments.nodes[]; .author.login == $me and .body == $body)' >/dev/null; then
   echo "already replied"
