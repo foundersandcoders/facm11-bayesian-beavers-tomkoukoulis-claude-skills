@@ -11,8 +11,8 @@ Create one GitHub issue per problem or suggestion, with a clear title, what is w
 
 ## Rules
 
-- **Check for duplicates first.** For each title, run both checks in step 2 before creating anything: search the repo's open and closed issues, and read the full list of issues. If either covers the same problem, don't create another: report its number and ask the user what to do.
-- **Use only labels the repo already has.** Check them with `gh label list`. Don't invent a label, and leave a label off when none fits.
+- **Check for duplicates first.** For each title, run both checks in step 2 before creating anything: search the repo's open and closed issues, and check the full list of issues. If either covers the same problem, don't create another: skip it, report its number, and create the rest.
+- **Use only labels the repo already has.** Check them in step 3. Don't invent a label, and leave a label off when none fits.
 - **Never close, edit or comment on an existing issue** unless the user asks for that issue by number.
 - **Don't assign people** unless the user names them.
 - **Say where each finding came from.** Put the source in the body, such as the review and PR number.
@@ -33,30 +33,36 @@ For each title, search open and closed issues:
 gh issue list --repo <owner>/<repo> --state all --search "<key words> in:title" --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'
 ```
 
-GitHub search can lag behind new issues, so an issue created a moment earlier may not show up in it. Also list every issue, open and closed, which is not a search, and read their titles yourself. `gh issue list --limit` stops at its limit, so page through the API instead (it skips pull requests):
+GitHub search can lag behind new issues, so an issue created a moment earlier may not show up in it. So also check the full list of issues, open and closed, which is not a search. Fetch that list once per run, before the first title, and save it to a temporary file; every title is checked against that file. `gh issue list --limit` stops at its limit, so page through the API instead (it skips pull requests):
 
 ```bash
 gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq '.[] | select(has("pull_request") | not) | "#\(.number) \(.state) \(.title)"'
 ```
 
-Do this even when the search finds nothing.
+Do this even when the search finds nothing. Also check each title against the titles created earlier in this run, so two findings that describe the same problem in one batch don't both get created.
 
 If a result covers the same problem, don't create that issue. Report the existing number and continue with the rest.
 
 ### 3. Check the labels
 
 ```bash
-gh label list --repo <owner>/<repo> --limit 100 --json name --jq '.[].name'
+gh api --paginate repos/<owner>/<repo>/labels --jq '.[].name'
 ```
+
+This pages through every label; `gh label list` stops at its limit.
 
 Pick a label only from that list. Use `bug` for something that is wrong, and `enhancement` for a suggested change, when the repo has them.
 
 ### 4. Create each issue
 
-Write the body with a quoted heredoc, so backticks, `$` and quotes stay as plain text. Use a delimiter that can't appear in the text:
+Set the title and write the body with quoted heredocs, so backticks, `$` and quotes stay as plain text. The title is one line:
 
 ```bash
-gh issue create --repo <owner>/<repo> --title "<title>" --label "<label>" --body-file - <<'ISSUE_END_<random>'
+title=$(cat <<'TITLE_END'
+<title>
+TITLE_END
+)
+gh issue create --repo <owner>/<repo> --title "$title" --label "<label>" --body-file - <<'ISSUE_END_<random>'
 **Problem:** <what is wrong, with path:line where it applies>
 
 **Proposed change:** <what to change>
@@ -65,9 +71,11 @@ gh issue create --repo <owner>/<repo> --title "<title>" --label "<label>" --body
 ISSUE_END_<random>
 ```
 
-Don't use `EOF`. If the text contains a line equal to the delimiter, rename the delimiter.
+For each issue, replace `<random>` with 8 hex digits from `od -An -N4 -tx4 /dev/urandom | tr -d ' '` (as `review-github-pr` does), and use the same value on the opening and closing lines. Don't use `EOF`. If the text contains a line equal to the delimiter, pick another value.
 
-**Many issues:** a run that creates more than a few issues can pass the Bash time limit. Run the loop in the background, tell the user it has started, and report when it finishes.
+Save the URL that `gh issue create` prints, with the issue's number and title, for the report in step 6.
+
+**Many issues:** a run that creates more than a few issues can pass the Bash time limit. Run the loop in the background, tell the user it has started, and report when it finishes. Keep the saved URLs in a file so the background run can still report them.
 
 ### 5. Verify
 
@@ -81,6 +89,6 @@ Check that the title and labels are the ones you sent.
 
 ### 6. Report
 
-- Each issue created, with its number, title and link.
+- Each issue created, with its number, title and link (the URL saved in step 4).
 - Each finding skipped as a duplicate, with the existing issue number.
 - Anything you did not create, and why.
