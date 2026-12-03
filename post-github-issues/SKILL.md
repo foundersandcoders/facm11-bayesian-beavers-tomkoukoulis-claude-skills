@@ -48,16 +48,12 @@ if ! gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq
   echo "Fetching the issue list failed; stop the duplicate check and create no issues." >&2
   exit 1
 fi
-if [ ! -s "$issues_file" ]; then
-  echo "The issue list is empty; stop the duplicate check and create no issues." >&2
-  exit 1
-fi
 echo "$issues_file"
 ```
 
 The command prints the file's path. Use that path in every later check, for example `grep -i "<key words>" <path printed above>`, and compare by meaning as in the search above.
 
-If the fetch fails or the list is empty, the duplicate check has not run. Don't continue to step 3 or create any issue until the list is fetched successfully.
+If the fetch fails, the duplicate check has not run. Don't continue to step 3 or create any issue until the list is fetched successfully. An empty list is a successful fetch: the repo has no issues yet (or only pull requests), so no duplicate exists and the run continues.
 
 Do this even when the search finds nothing. Also check each title against the titles created earlier in this run, so two findings that describe the same problem in one batch don't both get created.
 
