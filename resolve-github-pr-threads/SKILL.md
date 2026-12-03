@@ -14,7 +14,7 @@ Close the review threads whose findings are fixed, so the PR's Conversation tab 
 - **Check each thread against the code on the PR's head before resolving it.** Read the current code at the thread's path and line on that commit. Don't resolve on a fix agent's word alone, and don't resolve because a thread is marked outdated: outdated only means its line moved.
 - **Resolve only what you checked.** If a thread is not fixed, or you are not sure, leave it open and say why.
 - **A fix in another PR doesn't count.** Only a fix on this PR's head makes a thread fixed. For a thread fixed in another PR, reply with a link to that PR and leave the thread open. Don't resolve it.
-- **Don't resolve a thread that is deliberately not changed** unless the user agrees. Reply with the reason, then ask.
+- **Don't resolve a thread that is deliberately not changed** unless the user agrees. Reply with the reason and ask, when you can ask the user. A background run can't ask, so it posts nothing and puts the reason and the drafted reply in the report.
 - **Don't change code, don't push, don't unresolve, and don't post reviews.** This skill only replies to threads and resolves them.
 
 ## Workflow
@@ -47,99 +47,89 @@ query($owner: String!, $repo: String!, $number: Int!, $after: String) {
 }'
 ```
 
-The first page takes no `after`. While `hasNextPage` is true, run the same command again with `-F after=<endCursor>` from the last page, and collect the `nodes` from every page.
+The first page takes no `after`. While `hasNextPage` is true, run the same command again with `-F after=<endCursor>` from the last page. Append each page's output to `/tmp/pr<n>-pages.jsonl` (`>> /tmp/pr<n>-pages.jsonl`). Shell variables don't carry between Bash calls, so the file is how the pages reach later steps. When every page is in, keep the unresolved threads:
 
-Keep the threads where `isResolved` is false. Read the first comment of each for the finding. The first comment is the finding, and `comments(first: 50)` is enough to see it and any replies. If `totalCount` is over 50, the replies past the first 50 aren't listed, so the reply check in step 4 can't see them: treat that thread as unsure and leave it open.
+```bash
+jq -s '[.[].data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)]' /tmp/pr<n>-pages.jsonl > /tmp/pr<n>-open.json
+```
+
+`/tmp/pr<n>-open.json` is the array of unresolved threads. To get one thread in a later call, use its `id` from step 2: `jq -c --arg id <thread id> '.[] | select(.id == $id)' /tmp/pr<n>-open.json`.
+
+Read the first comment of each thread for the finding. The first comment is the finding, and `comments(first: 50)` is enough to see it and any replies. If `totalCount` is over 50, the replies past the first 50 aren't listed, so the reply check in step 4 can't see them: treat that thread as unsure and leave it open.
 
 ### 3. Check each thread
 
 For each unresolved thread:
 
 1. Read the finding in the first comment.
-2. Read the current code at `path`, around `line` (the thread's line on the head commit), at `headRefOid`. If `line` is null, the line is no longer in the diff, so start from `originalLine` (the line on the commit that was reviewed) and search for the code in the same file. Encode the path first, because a path can contain characters that break a URL:
+2. Read the current code at `path`, around `line` (the thread's line on the head commit), at `headRefOid`. If `line` is null, the line is no longer in the diff, so start from `originalLine` (the line on the commit that was reviewed) and search for the code in the same file. Encode the path first, because a path can contain characters that break a URL, and read the file with the raw media type. The default JSON response has an empty `content` for files over 1 MB, so don't use it:
    ```bash
    path_enc=$(printf '%s' '<path>' | jq -rR @uri)
-   gh api "repos/<owner>/<repo>/contents/$path_enc?ref=<headRefOid>" --jq .content | base64 -d | cat -n | sed -n '<start>,<end>p'
+   gh api -H 'Accept: application/vnd.github.raw' "repos/<owner>/<repo>/contents/$path_enc?ref=<headRefOid>" | cat -n | sed -n '<start>,<end>p'
    ```
-   If the code moved, search for it in the same file. If `path` no longer exists at the head, look at the PR's file list (`gh api repos/<owner>/<repo>/pulls/<n>/files`) to see whether it was renamed or removed.
+   If the output is empty, the file couldn't be read: leave the thread open as Unsure.
+   If the code moved, search for it in the same file. If the search finds exactly one match, that is the code. If it finds several, stop and leave the thread open as Unsure, unless exactly one of the matches is the same finding. If `path` no longer exists at the head, look at the PR's file list (`gh api --paginate repos/<owner>/<repo>/pulls/<n>/files`) to see whether it was renamed or removed. A rename gives a `previous_filename`.
 3. Decide one of:
-   - **Fixed**: the code at the head no longer has the problem. Find the commit that made the change. List the commits that touched the file up to the head, newest first:
+   - **Fixed**: the code at the head no longer has the problem. Find the commit that made the change. List the commits that touched the file up to the head, newest first, with every page. The `path=` filter doesn't follow renames, so if the file has a `previous_filename`, list that name as well:
      ```bash
-     gh api "repos/<owner>/<repo>/commits?sha=<headRefOid>&path=$path_enc" --jq '.[] | "\(.sha[0:7]) \(.commit.message | split("\n")[0])"'
+     path_enc=$(printf '%s' '<path>' | jq -rR @uri)
+     gh api --paginate "repos/<owner>/<repo>/commits?sha=<headRefOid>&path=$path_enc" --jq '.[] | "\(.sha[0:7]) \(.commit.message | split("\n")[0])"'
      ```
-     The fixing commit is the newest one whose patch removes the problem. Check its diff for the file with `gh api repos/<owner>/<repo>/commits/<sha> --jq '.files[] | select(.filename == "<path>") | .patch'`. If several commits each made part of the change, write "fixed in several commits".
-   - **Fixed in another PR**: the code at the head still has the problem, but another PR's head doesn't. List the open PRs, then run the step 3 read against each one's `headRefOid`:
+     The fixing commit is the newest one whose change removes the problem. Check its change to the file with `gh api repos/<owner>/<repo>/commits/<sha> --jq '.files[] | select(.filename == "<path>") | .patch'`. GitHub leaves `patch` out for large or binary diffs. When it's missing, get the parent with `gh api repos/<owner>/<repo>/commits/<sha> --jq '.parents[0].sha'`, read the file at the parent and at `<sha>` with the raw command from item 2, and compare them. If several commits each made part of the change, write "fixed in several commits". If no commit matches, the thread is Unsure: leave it open.
+   - **Fixed in another PR**: the code at the head still has the problem, but another open PR's head doesn't. List the open PRs with `--limit 1000`. If the list has 1000 entries, it may be cut off, so treat "Not fixed" as Unsure. Then run the step 3 read against each one's `headRefOid`:
      ```bash
-     gh pr list --repo <owner>/<repo> --state open --json number,url,headRefOid --jq '.[] | "\(.number) \(.url) \(.headRefOid)"'
+     gh pr list --repo <owner>/<repo> --state open --limit 1000 --json number,url,headRefOid --jq '.[] | "\(.number) \(.url) \(.headRefOid)"'
      ```
      The PR's `url` is its link. Check the open PRs before deciding "Not fixed".
    - **Not fixed**: no fix in this PR or any other open PR you checked.
-   - **Deliberately not changed**: the finding was reviewed and rejected, with a reason. If you can ask the user, reply with the template in step 4 and ask before resolving. If the run can't ask (a background run), leave the thread open, post nothing, and put the reason and the drafted reply in the report.
+   - **Deliberately not changed**: the finding was reviewed and rejected, with a reason. If you can ask the user, reply with the reason and ask before resolving (step 4). If the run can't ask (a background run), leave the thread open, post nothing, and put the reason and the drafted reply in the report.
    - **Unsure**: leave it open, and say what you couldn't confirm.
 
-### 4. Reply, then resolve or comment
+### 4. Reply and resolve
 
-Put each reply's text in a shell variable, and pass it with `-f body="$body"` (see the note at the end of this step).
-
-**Skip duplicates first.** A rerun would otherwise post the same reply again. Get this account's login, then check the thread's comments from step 2 (`$thread` is that thread's JSON):
+Handle each thread in one Bash call, because shell variables don't carry between calls. In that call, set `thread_id` and `body`, and run the duplicate check before posting. The `thread` variable comes from the step 2 file. Use this for every reply:
 
 ```bash
+thread_id=<thread id>
+body=<reply text, from the case below>
+thread=$(jq -c --arg id "$thread_id" '.[] | select(.id == $id)' /tmp/pr<n>-open.json)
 me=$(gh api user --jq .login)
-printf '%s' "$thread" | jq -e --arg me "$me" --arg body "$body" 'any(.comments.nodes[]; .author.login == $me and .body == $body)' >/dev/null && echo "already replied"
-```
-
-If that prints "already replied", skip posting the reply. A fixed thread that is still unresolved is still resolved.
-
-For a **fixed** thread, reply first, so the thread records why it was closed, then resolve it. Name the commit that made the fix. If several commits made it, write "fixed in several commits" instead of naming one:
-
-```bash
-sha=<short sha>
-what="<one line on what changed>"
-body=$(printf 'Fixed in `%s`: %s' "$sha" "$what")
-gh api graphql -f query='
+if printf '%s' "$thread" | jq -e --arg me "$me" --arg body "$body" 'any(.comments.nodes[]; .author.login == $me and .body == $body)' >/dev/null; then
+  echo "already replied"
+else
+  gh api graphql -f query='
 mutation($id: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) { comment { id } }
-}' -F id=<thread id> -f body="$body"
-
-gh api graphql -f query='
-mutation($id: ID!) {
-  resolveReviewThread(input: {threadId: $id}) { thread { isResolved } }
-}' -F id=<thread id>
+}' -f id="$thread_id" -f body="$body"
+fi
 ```
 
-For a thread **fixed in another PR**, reply with a link to that PR and leave the thread open:
+If the check prints "already replied", the reply is skipped. Set `body` for each case:
 
-```bash
-body="Resolved in [PR #<N>](<PR url>)."
-gh api graphql -f query='
-mutation($id: ID!, $body: String!) {
-  addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) { comment { id } }
-}' -F id=<thread id> -f body="$body"
-```
-
-For a thread with **no fix** in this PR or any other, reply "Can't find a fix in any of the PRs." and leave the thread open.
-
-For a thread that is **deliberately not changed**, when you can ask the user, reply with the reason and ask before resolving:
-
-```bash
-body="Not changing this: <reason>. Leaving it open for a decision."
-```
-
-When the run can't ask, don't post this; leave the thread open and put the reason and this text in the report.
+- **Fixed**: name the commit that made the fix. Build the body with `sha=<short sha>` and `what="<one line on what changed>"`, then `body=$(printf 'Fixed in `%s`: %s' "$sha" "$what")`. If several commits made it, use `body=$(printf 'Fixed in several commits: %s' "$what")` instead. Run the reply template, then resolve in the same call. A thread that already has the reply is still resolved:
+  ```bash
+  gh api graphql -f query='
+  mutation($id: ID!) {
+    resolveReviewThread(input: {threadId: $id}) { thread { isResolved } }
+  }' -f id="$thread_id"
+  ```
+- **Fixed in another PR**: `body="Fix is in [PR #<N>](<PR url>), which is still open. Leaving this open."` Run the reply template. Don't resolve.
+- **Deliberately not changed**, when you can ask the user: `body="Not changing this: <reason>. Leaving it open for a decision."` Run the reply template, and ask the user before resolving. When the run can't ask, post nothing; put the reason and this text in the report.
+- **Not fixed, or unsure**: post nothing. Leave the thread open, and list it in the report with the reason.
 
 Use the thread's `id` from step 2, not its comment id. Pass the body with `-f`, which sends the value as written. `-F` reads a value that starts with `@` as a file, so don't use `-F` for the body. Inside double quotes, escape `$`, `` ` `` and `"` in the text.
 
-**Long batches:** a run with many threads can go past the Bash time limit. For more than a few threads, run the loop with `run_in_background`, tell the user it has started, and report when it finishes.
+**Long batches:** a run with many threads can go past the Bash time limit. For more than a few threads, run the per-thread calls as one script with `run_in_background`, tell the user it has started, and report when it finishes. A background run can't ask the user, so its deliberately-unchanged threads get no post (see step 3).
 
 ### 5. Verify
 
 Read the threads again, with the query from step 2 (all pages), and check:
 - each thread you resolved now has `isResolved` true
-- each thread you commented on, or left open, still has `isResolved` false
+- each thread you replied to, or left open, still has `isResolved` false
 - each reply you posted is on the right thread, so `comments` includes it
 
 ### 6. Report
 
 - The threads resolved, each with `path:line`, the fixing commit or "fixed in several commits", and a few words on the fix.
-- The threads commented on and left open, each with `path:line` and whether it was fixed in another PR (with its link) or not fixed anywhere.
+- The threads left open, each with `path:line`, its status (fixed in another PR with its link, not fixed, deliberately not changed, or unsure, with what you couldn't confirm), and whether a reply was posted.
 - Anything you did not check.
