@@ -30,7 +30,11 @@ Close the review threads whose findings are fixed, so the PR's Conversation tab 
 
 ### 2. List the unresolved threads
 
-Use GraphQL, because the REST API can't tell whether a thread is resolved. The query takes an `$after` cursor, so page through every thread:
+Use GraphQL, because the REST API can't tell whether a thread is resolved. The query takes an `$after` cursor, so page through every thread. Start by making the run's directory:
+
+```bash
+mktemp -d
+```
 
 ```bash
 gh api graphql -F owner=<owner> -F repo=<repo> -F number=<n> -f query='
@@ -44,16 +48,16 @@ query($owner: String!, $repo: String!, $number: Int!, $after: String) {
       }
     }
   }
-}'
+}' > <dir>/pages.jsonl
 ```
 
-The first page takes no `after`. While `hasNextPage` is true, run the same command again with `-F after=<endCursor>` from the last page. Use these two file names for the whole skill, with `<owner>`, `<repo>` and `<n>` filled in: pages go to `/tmp/<owner>__<repo>__pr<n>-pages.jsonl`, and open threads go to `/tmp/<owner>__<repo>__pr<n>-open.json`. The `__` separator keeps names from different repos apart, because GitHub owner names have no underscores. Write the first page to `/tmp/<owner>__<repo>__pr<n>-pages.jsonl` with `>`, which clears any pages left by an earlier run on the same PR, and append each later page with `>>`. Shell variables don't carry between Bash calls, so the file is how the pages reach later steps. When every page is in, keep the unresolved threads:
+Note the path that `mktemp -d` printed. Shell variables don't carry between Bash calls, so copy that path as text into every command in this run, where this section writes `<dir>`. Both files go inside it: pages go to `<dir>/pages.jsonl`, and open threads go to `<dir>/open.json`. The command above is the first page, written with `>`, and it takes no `after`. While `hasNextPage` is true, run the same command again with `-F after=<endCursor>` from the last page, and append that page to `<dir>/pages.jsonl` with `>>`. The file is how the pages reach later steps. Check the exit status of every page fetch. If any page's command exits nonzero, stop the run and report that the fetch failed. Don't run the jq step below, because a failed fetch can leave a file that looks like an empty listing. When every page is in, keep the unresolved threads:
 
 ```bash
-jq -s '[.[].data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)]' /tmp/<owner>__<repo>__pr<n>-pages.jsonl > /tmp/<owner>__<repo>__pr<n>-open.json
+jq -s '[.[].data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)]' <dir>/pages.jsonl > <dir>/open.json
 ```
 
-`/tmp/<owner>__<repo>__pr<n>-open.json` is the array of unresolved threads. To get one thread in a later call, use its `id` from step 2: `jq -c --arg id <thread id> '.[] | select(.id == $id)' /tmp/<owner>__<repo>__pr<n>-open.json`.
+`<dir>/open.json` is the array of unresolved threads. To get one thread in a later call, use its `id` from step 2: `jq -c --arg id <thread id> '.[] | select(.id == $id)' <dir>/open.json`.
 
 Read the first comment of each thread for the finding. The first comment is the finding, and `comments(first: 50)` is enough to see it and any replies. If `totalCount` is over 50, the replies past the first 50 aren't listed, so the reply check in step 4 can't see them: treat that thread as unsure and leave it open.
 
@@ -92,21 +96,26 @@ Handle each thread in one Bash call, because shell variables don't carry between
 ```bash
 thread_id=<thread id>
 body=<reply text, from the case below>
-thread=$(jq -c --arg id "$thread_id" '.[] | select(.id == $id)' /tmp/<owner>__<repo>__pr<n>-open.json)
-me=$(gh api user --jq .login)
-if printf '%s' "$thread" | jq -e --arg me "$me" --arg body "$body" 'any(.comments.nodes[]; .author.login == $me and .body == $body)' >/dev/null; then
-  echo "already replied"
+thread=$(jq -c --arg id "$thread_id" '.[] | select(.id == $id)' <dir>/open.json)
+if [ -z "$thread" ]; then
+  echo "thread not found in the open list: no reply posted" >&2
+  false
 else
-  gh api graphql -f query='
+  me=$(gh api user --jq .login)
+  if printf '%s' "$thread" | jq -e --arg me "$me" --arg body "$body" 'any(.comments.nodes[]; .author.login == $me and .body == $body)' >/dev/null; then
+    echo "already replied"
+  else
+    gh api graphql -f query='
 mutation($id: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) { comment { id } }
-}' -f id="$thread_id" -f body="$body"
+}' -f id="$thread_id" -f body="$body" || { echo "reply failed: thread left open" >&2; false; }
+  fi
 fi
 ```
 
-If the check prints "already replied", the reply is skipped. Set `body` for each case:
+The block exits nonzero when the thread isn't in the open list or the reply failed, so a command chained after it with `&&` doesn't run. If the check prints "already replied", the reply is skipped. Set `body` for each case:
 
-- **Fixed**: name the commit that made the fix. Build the body with `sha=<short sha>` and `what="<one line on what changed>"`, then `body=$(printf 'Fixed in `%s`: %s' "$sha" "$what")`. If several commits made it, use `body=$(printf 'Fixed in several commits: %s' "$what")` instead. Run the reply template, then resolve in the same call. A thread that already has the reply is still resolved:
+- **Fixed**: name the commit that made the fix. Build the body with `sha=<short sha>` and `what="<one line on what changed>"`, then `body=$(printf 'Fixed in `%s`: %s' "$sha" "$what")`. If several commits made it, use `body=$(printf 'Fixed in several commits: %s' "$what")` instead. Run the reply template, and chain the resolve after its `fi` with `&&` in the same call, so the thread is resolved only when the reply succeeded or was already there. A thread whose reply failed or wasn't found stays open and goes in the report. A thread that already has the reply is still resolved:
   ```bash
   gh api graphql -f query='
   mutation($id: ID!) {
