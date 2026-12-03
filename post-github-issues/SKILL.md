@@ -72,7 +72,21 @@ Pick a label only from that list. Use `bug` for something that is wrong, and `en
 
 ### 4. Create each issue
 
-Set the title and write the body with quoted heredocs, so backticks, `$` and quotes stay as plain text. The title is one line:
+Before the first issue, run the saved-URLs setup below once, and only then create issues. It keeps the URL of each created issue for the report in step 6. Use the same rule as the issue-list file in step 2:
+
+```bash
+if [ -n "$CLAUDE_JOB_DIR" ] && mkdir -p "$CLAUDE_JOB_DIR/tmp"; then
+  urls_file="$CLAUDE_JOB_DIR/tmp/created-issues.txt"
+else
+  urls_file=$(mktemp) || { echo "Could not create a file for the saved URLs; stop the run and create no issues." >&2; exit 1; }
+fi
+: > "$urls_file"
+echo "$urls_file"
+```
+
+The command empties the saved-URLs file, so URLs left by an earlier run are not reported in this one, and prints its path. Shell variables don't carry over between Bash calls, so copy that literal path into the append, the report and the cleanup, in place of `<saved-URLs path>`. Don't rely on `$urls_file` in a later call.
+
+For each issue, set the title and write the body with quoted heredocs, so backticks, `$` and quotes stay as plain text. The title is one line:
 
 Pass `--label` only when a label from step 3 fits. Set `label_args=(--label "<label>")` for that label, or `label_args=()` when none fits, so the issue is created with no label:
 
@@ -93,27 +107,15 @@ ISSUE_END_<random>
 
 For each issue, replace `<random>` with 8 hex digits from `od -An -N4 -tx4 /dev/urandom | tr -d ' '` (as `review-github-pr` does), and use the same value on the opening and closing lines. Don't use `EOF`. If the text contains a line equal to the delimiter, pick another value.
 
-Save each URL that `gh issue create` prints, with its title, in the saved-URLs file for the report in step 6. Set `urls_file` once, before the first issue is created, with the same rule as the issue-list file in step 2:
-
-```bash
-if [ -n "$CLAUDE_JOB_DIR" ] && mkdir -p "$CLAUDE_JOB_DIR/tmp"; then
-  urls_file="$CLAUDE_JOB_DIR/tmp/created-issues.txt"
-else
-  urls_file=$(mktemp) || { echo "Could not create a file for the saved URLs; stop the run and create no issues." >&2; exit 1; }
-fi
-: > "$urls_file"
-echo "$urls_file"
-```
-
-The command empties the saved-URLs file, so URLs left by an earlier run are not reported in this one, and prints its path. Shell variables don't carry over between Bash calls, so copy that literal path into the append, the report and the cleanup, in place of `<saved-URLs path>`. Don't rely on `$urls_file` in a later call.
-
-After each `gh issue create` succeeds, append its line with a quoted heredoc, so a title containing a backtick or `$` is written literally. Use the same `<random>` value rule as the body, on the opening and closing lines:
+After each `gh issue create` succeeds, append the URL it prints, with its title, to the saved-URLs file set up above. Use a quoted heredoc, so a title containing a backtick or `$` is written literally. Use the same `<random>` value rule as the body, on the opening and closing lines:
 
 ```bash
 cat >> "<saved-URLs path>" <<'URL_END_<random>'
 <url> <title>
 URL_END_<random>
 ```
+
+**If a `gh issue create` fails**, stop the loop: create no more issues, and don't retry the same title automatically. Report the failed title and the error gh printed. Still verify, report and clean up the issues already created, as in steps 5 and 6.
 
 **Many issues:** a run that creates more than a few issues can pass the Bash time limit. Run the loop in the background, tell the user it has started, and report when it finishes. A background run reports only after the loop has exited (step 6), then lists the issues it created from the saved-URLs file at `<saved-URLs path>`.
 
