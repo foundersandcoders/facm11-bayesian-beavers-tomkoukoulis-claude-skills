@@ -45,11 +45,11 @@ if [ -n "$CLAUDE_JOB_DIR" ] && mkdir -p "$CLAUDE_JOB_DIR/tmp"; then
 else
   issues_file=$(mktemp) || { echo "Could not create a file for the issue list; stop the run and create no issues." >&2; exit 1; }
 fi
+echo "$issues_file"
 if ! gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq 'def scan_line($s; $open): if $open then ($s | split("-->")) as $p | if ($p | length) < 2 then {open: true, text: ""} else scan_line($p[1:] | join("-->"); false) end else ($s | split("<!--")) as $p | if ($p | length) < 2 then {open: false, text: $s} else ($p[0]) as $pre | (scan_line($p[1:] | join("<!--"); true) | .text = $pre + .text) end end; .[] | select(has("pull_request") | not) | "#\(.number) \(.state) \(.title) | \((.body // "") | split("\n") | reduce .[] as $l ({open: false, lines: []}; . as $st | scan_line($l | gsub("^\\s+|\\s+$"; ""); $st.open) as $r | {open: $r.open, lines: (.lines + [$r.text])}) | .lines | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != "" and (test("^#+ ") | not))) | (.[0] // "") | .[0:200])"' > "$issues_file"; then
   echo "Fetching the issue list failed; stop the duplicate check and create no issues." >&2
   exit 1
 fi
-echo "$issues_file"
 ```
 
 The command prints the issue-list file's path. Shell variables don't carry over between Bash calls, so copy that literal path into the grep in this step and the cleanup in step 6, in place of `<issue-list path>`. Don't rely on `$issues_file` in a later call. As a rough filter, grep for each key word separately, so word order and phrasing don't matter, for example `grep -i -F -e "<word1>" -e "<word2>" "<issue-list path>"`. Then compare the matches by meaning as in the search above.
@@ -115,7 +115,23 @@ cat >> "<saved-URLs path>" <<'URL_END_<random>'
 URL_END_<random>
 ```
 
-**If a `gh issue create` fails**, stop the loop: create no more issues, and don't retry the same title automatically. If gh printed a clean rejection, report the failed title and the error. If it timed out or lost its connection, the issue may still have been created: first search for the title with `gh issue list --repo <owner>/<repo> --state all --search "<title> in:title"`, and check the full list again with the step 2 command, written to a new file, since the saved list predates this run's creates. If the issue is found, append its URL to the saved-URLs file and report it as created; otherwise report the failed title and the error. Still verify, report and clean up the issues already created, as in steps 5 and 6.
+**If a `gh issue create` fails**, stop the loop: create no more issues, and don't retry the same title automatically. If gh printed a clean rejection, report the failed title and the error. If it timed out or lost its connection, the issue may still have been created, so check GitHub before reporting it as failed:
+
+1. Set up a re-check file with its own path, the same way step 2 sets up its file but under the name `existing-issues-recheck.txt`, so the saved list is not overwritten. Run this once, since a run stops at its first failed create, and copy the printed path:
+
+```bash
+if [ -n "$CLAUDE_JOB_DIR" ] && mkdir -p "$CLAUDE_JOB_DIR/tmp"; then
+  recheck_file="$CLAUDE_JOB_DIR/tmp/existing-issues-recheck.txt"
+else
+  recheck_file=$(mktemp) || { echo "Could not create a file for the re-check; report the failed title as unconfirmed and create no more issues." >&2; exit 1; }
+fi
+echo "$recheck_file"
+```
+
+2. Search for the title with `gh issue list --repo <owner>/<repo> --state all --search "<title> in:title" --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'`. Then fetch the full list again with the `gh api --paginate` command from step 2, changing only its output to `> "<re-check path>"` (don't run the path setup block again).
+3. A hit with this title, from either the search or the full list, counts as found. The issue was created: take its number from the hit, give its URL as `https://github.com/<owner>/<repo>/issues/<number>`, append that URL and title to the saved-URLs file, and report it as created, not failed. If neither check finds it, report the failed title and the error. If a check cannot run, report the title as unconfirmed, so nobody retries it until it is checked on GitHub.
+
+Still verify, report and clean up the issues already created, as in steps 5 and 6.
 
 **Many issues:** a run that creates more than a few issues can pass the Bash time limit. Run the loop in the background, tell the user it has started, and report when it finishes. A background run reports only after the loop has exited (step 6), then lists the issues it created from the saved-URLs file at `<saved-URLs path>`.
 
@@ -137,4 +153,4 @@ First make sure the create loop has exited. In a foreground run that is when the
 - Each finding skipped as a duplicate, with the existing issue number.
 - Anything you did not create, and why.
 
-Then, after the report and only once the loop has exited, delete the issue-list file from step 2 and the saved-URLs file from step 4 with `rm -f "<issue-list path>"` and `rm -f "<saved-URLs path>"`. This runs whether the run finished or stopped early, and it also removes the `mktemp` fallback files, which would otherwise stay in `/tmp`.
+Then, after the report and only once the loop has exited, delete the issue-list file from step 2, the re-check file from step 4 if one was set up, and the saved-URLs file from step 4 with `rm -f "<issue-list path>"`, `rm -f "<re-check path>"` and `rm -f "<saved-URLs path>"`. This runs whether the run finished or stopped early, and it also removes the `mktemp` fallback files, which would otherwise stay in `/tmp`.
