@@ -101,10 +101,11 @@ if [ -n "$CLAUDE_JOB_DIR" ] && mkdir -p "$CLAUDE_JOB_DIR/tmp"; then
 else
   urls_file=$(mktemp) || { echo "Could not create a file for the saved URLs; stop the run and create no issues." >&2; exit 1; }
 fi
+: > "$urls_file"
 echo "$urls_file"
 ```
 
-The command prints the saved-URLs file's path. Shell variables don't carry over between Bash calls, so copy that literal path into the append, the report and the cleanup, in place of `<saved-URLs path>`. Don't rely on `$urls_file` in a later call.
+The command empties the saved-URLs file, so URLs left by an earlier run are not reported in this one, and prints its path. Shell variables don't carry over between Bash calls, so copy that literal path into the append, the report and the cleanup, in place of `<saved-URLs path>`. Don't rely on `$urls_file` in a later call.
 
 After each `gh issue create` succeeds, append its line with a quoted heredoc, so a title containing a backtick or `$` is written literally. Use the same `<random>` value rule as the body, on the opening and closing lines:
 
