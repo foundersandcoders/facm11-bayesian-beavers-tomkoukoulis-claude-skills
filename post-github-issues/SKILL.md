@@ -51,7 +51,7 @@ fi
 echo "$issues_file"
 ```
 
-The command prints the file's path. Use that path in every later check. As a rough filter, grep for each key word separately, so word order and phrasing don't matter, for example `grep -i -F -e "<word1>" -e "<word2>" <path printed above>`. Then compare the matches by meaning as in the search above.
+The command prints the issue-list file's path. Shell variables don't carry over between Bash calls, so copy that literal path into the grep in this step and the cleanup in step 6, in place of `<issue-list path>`. Don't rely on `$issues_file` in a later call. As a rough filter, grep for each key word separately, so word order and phrasing don't matter, for example `grep -i -F -e "<word1>" -e "<word2>" <issue-list path>`. Then compare the matches by meaning as in the search above.
 
 If the fetch fails, the duplicate check has not run. Don't continue to step 3 or create any issue until the list is fetched successfully. An empty list is a successful fetch: the repo has no issues yet (or only pull requests), so no duplicate exists and the run continues.
 
@@ -105,7 +105,13 @@ echo "$urls_file"
 
 The command prints the saved-URLs file's path. Shell variables don't carry over between Bash calls, so copy that literal path into the append, the report and the cleanup, in place of `<saved-URLs path>`. Don't rely on `$urls_file` in a later call.
 
-After each `gh issue create` succeeds, append its line: `echo "<url> <title>" >> "<saved-URLs path>"`.
+After each `gh issue create` succeeds, append its line with a quoted heredoc, so a title containing a backtick or `$` is written literally. Use the same `<random>` value rule as the body, on the opening and closing lines:
+
+```bash
+cat >> "<saved-URLs path>" <<'URL_END_<random>'
+<url> <title>
+URL_END_<random>
+```
 
 **Many issues:** a run that creates more than a few issues can pass the Bash time limit. Run the loop in the background, tell the user it has started, and report when it finishes. The background run can still report the issues it created from the saved-URLs file at `<saved-URLs path>`.
 
