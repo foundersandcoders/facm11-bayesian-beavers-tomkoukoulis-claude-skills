@@ -16,6 +16,7 @@ Create one GitHub issue per problem or suggestion, with a clear title, what is w
 - **Never close, edit or comment on an existing issue** unless the user asks for that issue by number.
 - **Don't assign people** unless the user names them.
 - **Say where each finding came from.** Put the source in the body, such as the review and PR number.
+- **Quote paths.** When you copy a path into a shell command, wrap it in double quotes, as in `"<issue-list path>"`, so a path with a space is not split into several arguments.
 
 ## Workflow
 
@@ -51,7 +52,7 @@ fi
 echo "$issues_file"
 ```
 
-The command prints the issue-list file's path. Shell variables don't carry over between Bash calls, so copy that literal path into the grep in this step and the cleanup in step 6, in place of `<issue-list path>`. Don't rely on `$issues_file` in a later call. As a rough filter, grep for each key word separately, so word order and phrasing don't matter, for example `grep -i -F -e "<word1>" -e "<word2>" <issue-list path>`. Then compare the matches by meaning as in the search above.
+The command prints the issue-list file's path. Shell variables don't carry over between Bash calls, so copy that literal path into the grep in this step and the cleanup in step 6, in place of `<issue-list path>`. Don't rely on `$issues_file` in a later call. As a rough filter, grep for each key word separately, so word order and phrasing don't matter, for example `grep -i -F -e "<word1>" -e "<word2>" "<issue-list path>"`. Then compare the matches by meaning as in the search above.
 
 If the fetch fails, the duplicate check has not run. Don't continue to step 3 or create any issue until the list is fetched successfully. An empty list is a successful fetch: the repo has no issues yet (or only pull requests), so no duplicate exists and the run continues.
 
@@ -131,4 +132,4 @@ Check that the title and labels are the ones you sent.
 - Each finding skipped as a duplicate, with the existing issue number.
 - Anything you did not create, and why.
 
-Then, after the report, delete the issue-list file from step 2 and the saved-URLs file from step 4 with `rm -f <issue-list path>` and `rm -f <saved-URLs path>`, whether the run finished or stopped early. This also removes the `mktemp` fallback files, which would otherwise stay in `/tmp`.
+Then, after the report, delete the issue-list file from step 2 and the saved-URLs file from step 4 with `rm -f "<issue-list path>"` and `rm -f "<saved-URLs path>"`, whether the run finished or stopped early. This also removes the `mktemp` fallback files, which would otherwise stay in `/tmp`.
