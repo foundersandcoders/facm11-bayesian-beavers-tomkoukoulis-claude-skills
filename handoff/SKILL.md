@@ -25,6 +25,6 @@ Write a handoff note under 300 words, with the sections below in this order. Eac
 - Drop tool output, failed attempts that no longer matter, and file contents the next session can re-read.
 - In "Decisions and reasons", keep only the reasons a future session would need to avoid repeating a dead end.
 - Do not invent verification. If a step was not run, say so under "Done and verified".
-- If the work lives in a branch or worktree, include its name and path as the first line under "Files changed" so the next session knows where to look. This branch line is the only non-path line allowed there. If no files changed, `none` is the only path line.
+- If the work lives in a branch or worktree, include its name and path as the first line under "Files changed" so the next session knows where to look. The branch line and `none` are the only non-path lines allowed there. If no files changed, `none` is the only path line.
 - Never put secrets in the note: no keys, tokens, or passwords. If one is already in the note, remove it before you send.
 - Write the note as the final message, or to a file if the user names one. Do not write a file unless asked.
