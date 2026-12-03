@@ -129,7 +129,20 @@ fi
 echo "$recheck_file"
 ```
 
-2. Wait 30 seconds, since search and the full list can lag behind a new issue. Don't use a foreground `sleep`, because the Bash tool blocks it. Instead, run `sleep 30` as its own Bash call with `run_in_background` set to true, and run nothing else until that call reports that it has exited. Then, in the next Bash call, search for the title with `gh issue list --repo <owner>/<repo> --state all --search "<title> in:title" --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'`, and fetch the full list again with the `gh api --paginate` command from step 2, changing only its output to `> "<re-check path>"` (don't run the path setup block again). The search is only a quick look; the decision in item 3 comes from the re-check file.
+2. Wait 30 seconds, since search and the full list can lag behind a new issue. Don't use a foreground `sleep`, because the Bash tool blocks it. Instead, run `sleep 30` as its own Bash call with `run_in_background` set to true, and run nothing else until that call reports that it has exited. Then, in the next Bash call, search for the title with `gh issue list --repo <owner>/<repo> --state all --search "<title> in:title" --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'`.
+
+   Then, in its own Bash call, fetch the full list again with the complete command below. It writes only to the re-check path copied from item 1, and it has its own fetch-failure handling. Don't run the path setup block again, and don't copy the step 2 wrapper: this command stands alone.
+
+```bash
+if ! gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq 'def scan_line($s; $open): if $open then ($s | split("-->")) as $p | if ($p | length) < 2 then {open: true, text: ""} else scan_line($p[1:] | join("-->"); false) end else ($s | split("<!--")) as $p | if ($p | length) < 2 then {open: false, text: $s} else ($p[0]) as $pre | (scan_line($p[1:] | join("<!--"); true) | .text = $pre + .text) end end; .[] | select(has("pull_request") | not) | {number, state, title, body: ((.body // "") | split("\n") | reduce .[] as $l ({open: false, lines: []}; . as $st | scan_line($l | gsub("^\\s+|\\s+$"; ""); $st.open) as $r | {open: $r.open, lines: (.lines + [$r.text])}) | .lines | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != "" and (test("^#+ ") | not))) | (.[0] // "") | .[0:200])} | tojson' > "<re-check path>"; then
+  echo "Fetching the re-check list failed; report the title as unconfirmed and create no more issues." >&2
+  rm -f "<re-check path>"
+  exit 1
+fi
+```
+
+   The search is only a quick look; the decision in item 3 comes from the re-check file, which stays separate from the saved list and the issue-list file.
+
 3. A hit counts as found only if both of these hold: its `title` equals the intended title exactly, character for character (a similar or fuzzy match does not count), and its `number` is greater than the highest `number` in the step 2 issue-list file, since numbers up to that one were already there before this run. Run the check below in one Bash call. Put the intended title in a quoted heredoc, as in step 4, so backticks, `$` and quotes stay literal. Copy `<re-check path>` and `<issue-list path>` literally from the earlier outputs, because shell variables don't carry over. The threshold is the highest `number` in the issue-list file, or 0 when that file is empty, so any number counts.
 
 ```bash
