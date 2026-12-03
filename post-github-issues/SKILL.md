@@ -11,7 +11,7 @@ Create one GitHub issue per problem or suggestion, with a clear title, what is w
 
 ## Rules
 
-- **Check for duplicates first.** Search the repo's issues, open and closed, for each title before creating anything. If one covers the same problem, don't create another: report its number and ask the user what to do.
+- **Check for duplicates first.** For each title, run both checks in step 2 before creating anything: search the repo's open and closed issues, and read the full list of issues. If either covers the same problem, don't create another: report its number and ask the user what to do.
 - **Use only labels the repo already has.** Check them with `gh label list`. Don't invent a label, and leave a label off when none fits.
 - **Never close, edit or comment on an existing issue** unless the user asks for that issue by number.
 - **Don't assign people** unless the user names them.
@@ -33,10 +33,10 @@ For each title, search open and closed issues:
 gh issue list --repo <owner>/<repo> --state all --search "<key words> in:title" --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'
 ```
 
-GitHub search can lag behind new issues, so an issue created a moment earlier may not show up in it. Also list the recent issues, which is not a search, and read their titles yourself:
+GitHub search can lag behind new issues, so an issue created a moment earlier may not show up in it. Also list every issue, open and closed, which is not a search, and read their titles yourself. `gh issue list --limit` stops at its limit, so page through the API instead (it skips pull requests):
 
 ```bash
-gh issue list --repo <owner>/<repo> --state all --limit 100 --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'
+gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq '.[] | select(has("pull_request") | not) | "#\(.number) \(.state) \(.title)"'
 ```
 
 Do this even when the search finds nothing.
