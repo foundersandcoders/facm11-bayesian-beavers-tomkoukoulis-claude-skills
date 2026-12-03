@@ -22,9 +22,9 @@ Close the review threads whose findings are fixed, so the PR's Conversation tab 
 ### 1. Identify the PR and its head
 
 - Accept a number, URL or branch, as for `review-github-pr`.
-- Get the head commit and the URL from GitHub. Every check in this skill reads files at that commit, so you don't need a local checkout:
+- Get the head and base commits and the URL from GitHub. Checks read files at the head commit, or at the base commit for LEFT-side threads (step 3), so you don't need a local checkout:
   ```bash
-  gh pr view <n> --repo <owner>/<repo> --json state,url,headRefOid --jq '{state, url, headRefOid}'
+  gh pr view <n> --repo <owner>/<repo> --json state,url,headRefOid,baseRefOid --jq '{state, url, headRefOid, baseRefOid}'
   ```
 - If the PR is closed or merged, stop and tell the user.
 
@@ -43,7 +43,7 @@ query($owner: String!, $repo: String!, $number: Int!, $after: String) {
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $after) {
         pageInfo { hasNextPage endCursor }
-        nodes { id isResolved isOutdated path line originalLine
+        nodes { id isResolved isOutdated path line originalLine diffSide
           comments(first: 50) { totalCount nodes { databaseId author { login } body } } }
       }
     }
@@ -66,7 +66,11 @@ Read the first comment of each thread for the finding. The first comment is the 
 For each unresolved thread:
 
 1. Read the finding in the first comment.
-2. Read the current code at `path`, around `line` (the thread's line on the head commit), at `headRefOid`. If `line` is null, the line is no longer in the diff, so start from `originalLine` (the line on the commit that was reviewed) and search for the code in the same file. Encode the path first, because a path can contain characters that break a URL, and read the file with the raw media type. The default JSON response has an empty `content` for files over 1 MB, so don't use it:
+2. Read the code the thread is about. `line` is a number on the side named by `diffSide`, so check `diffSide` first:
+   - **`RIGHT`**: `line` is a line of the head file. Read the head at `headRefOid`, around `line`. If `line` is null, the line is no longer in the diff, so start from `originalLine` (the line on the commit that was reviewed) and search for the code in the same file.
+   - **`LEFT`**: `line` and `originalLine` are line numbers in the base file, not the head, so don't read the head at `line`. Read the base at `baseRefOid`, around `originalLine`, to see the code the finding is about. Then search the head file for that code. If the search finds exactly one match, check that match. If it finds none or several, leave the thread open as Unsure and say so. A line the PR removed usually finds none.
+
+   For a base read, put `<baseRefOid>` in place of `<headRefOid>` in the command below. Encode the path first, because a path can contain characters that break a URL, and read the file with the raw media type. The default JSON response has an empty `content` for files over 1 MB, so don't use it:
    ```bash
    path_enc=$(printf '%s' '<path>' | jq -rR @uri)
    gh api -H 'Accept: application/vnd.github.raw' "repos/<owner>/<repo>/contents/$path_enc?ref=<headRefOid>" | cat -n | sed -n '<start>,<end>p'
@@ -101,8 +105,10 @@ if [ -z "$thread" ]; then
   echo "thread not found in the open list: no reply posted" >&2
   false
 else
-  me=$(gh api user --jq .login)
-  if printf '%s' "$thread" | jq -e --arg me "$me" --arg body "$body" 'any(.comments.nodes[]; .author.login == $me and .body == $body)' >/dev/null; then
+  if ! me=$(gh api user --jq .login) || [ -z "$me" ]; then
+    echo "could not read the login, so the duplicate check can't run: no reply posted" >&2
+    false
+  elif printf '%s' "$thread" | jq -e --arg me "$me" --arg body "$body" 'any(.comments.nodes[]; .author.login == $me and .body == $body)' >/dev/null; then
     echo "already replied"
   else
     gh api graphql -f query='
@@ -113,9 +119,15 @@ mutation($id: ID!, $body: String!) {
 fi
 ```
 
-The block exits nonzero when the thread isn't in the open list or the reply failed, so a command chained after it with `&&` doesn't run. If the check prints "already replied", the reply is skipped. Set `body` for each case:
+The block exits nonzero when the thread isn't in the open list, the login lookup failed, or the reply failed, so a command chained after it with `&&` doesn't run. If the check prints "already replied", the reply is skipped. Set `body` for each case:
 
-- **Fixed**: name the commit that made the fix. Build the body with `sha=<short sha>` and `what="<one line on what changed>"`, then `body=$(printf 'Fixed in `%s`: %s' "$sha" "$what")`. If several commits made it, use `body=$(printf 'Fixed in several commits: %s' "$what")` instead. Run the reply template, and chain the resolve after its `fi` with `&&` in the same call, so the thread is resolved only when the reply succeeded or was already there. A thread whose reply failed or wasn't found stays open and goes in the report. A thread that already has the reply is still resolved:
+- **Fixed**: name the commit that made the fix. Set `sha=<short sha>` and `what="<one line on what changed>"`, then build the body with this line (the backticks are inside single quotes, so the shell keeps them):
+
+  ```bash
+  body=$(printf 'Fixed in `%s`: %s' "$sha" "$what")
+  ```
+
+  If several commits made it, use `body=$(printf 'Fixed in several commits: %s' "$what")` instead. Run the reply template, and chain the resolve after its `fi` with `&&` in the same call, so the thread is resolved only when the reply succeeded or was already there. A thread whose reply failed or wasn't found stays open and goes in the report. A thread that already has the reply is still resolved:
   ```bash
   gh api graphql -f query='
   mutation($id: ID!) {
@@ -142,3 +154,7 @@ Read the threads again, with the query from step 2 (all pages), and check:
 - The threads resolved, each with `path:line`, the fixing commit or "fixed in several commits", and a few words on the fix.
 - The threads left open, each with `path:line`, its status (fixed in another PR with its link, not fixed, deliberately not changed, or unsure, with what you couldn't confirm), and whether a reply was posted.
 - Anything you did not check.
+
+### 7. Clean up
+
+After the report, remove the run's directory from step 2 with `rm -r <dir>`. Do this when the run finishes, and also when it stops early after step 2 (for example, a failed page fetch), before you report the stop. The directory holds only this run's page and thread files.
