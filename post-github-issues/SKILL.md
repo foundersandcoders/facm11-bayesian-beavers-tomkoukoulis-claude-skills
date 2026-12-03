@@ -53,7 +53,7 @@ if ! gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq
 fi
 ```
 
-The command prints the issue-list file's path. Shell variables don't carry over between Bash calls, so copy that literal path into the grep in this step, into the number rule in step 4, and into the cleanup in step 6, in place of `<issue-list path>`. Don't rely on `$issues_file` in a later call. As a rough filter, grep for each key word separately, so word order and phrasing don't matter, for example `grep -i -F -e "<word1>" -e "<word2>" "<issue-list path>"`. Then compare the matches by meaning as in the search above.
+The command prints the issue-list file's path. Shell variables don't carry over between Bash calls, so copy that literal path into the grep in this step; use the issue-list path printed in step 2 in the cleanup in step 6, in place of `<issue-list path>`. Don't rely on `$issues_file` in a later call. As a rough filter, grep for each key word separately, so word order and phrasing don't matter, for example `grep -i -F -e "<word1>" -e "<word2>" "<issue-list path>"`. Then compare the matches by meaning as in the search above.
 
 If the fetch fails, the duplicate check has not run. Don't continue to step 3 or create any issue until the list is fetched successfully. An empty list is a successful fetch: the repo has no issues yet (or only pull requests), so no duplicate exists and the run continues.
 
