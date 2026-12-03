@@ -96,7 +96,7 @@ Leave out empty sections. Don't repeat the whole inline comment in the body: a o
 
 #### Send it as one request
 
-Send the body and all inline comments in one request with the snippet below. Fill in the `<placeholders>` and run the snippet below as **one** Bash call. Variables and error handling don't carry over between calls. Run nothing else in that call: step 6 goes in a separate one.
+Send the body and all inline comments in one request with the snippet below. Fill in the `<placeholders>` and run the snippet below as **one** Bash call. Run nothing else in that call: step 6 goes in a separate one.
 
 How the snippet protects the review:
 - **`bash -e <<'REVIEW_SNIPPET_END'`** runs it in a fresh shell that stops at the first failing command, before anything is sent. Don't use `set -e` or `( set -e ... )` instead. Claude Code's Bash tool runs each command inside an `&&` list, where bash ignores `set -e`. A failed comment would then be dropped silently, and the review posted without it. The script itself arrives on stdin, so no command inside it may read stdin without its own pipe or redirect. Examples are a bare `cat` or `read`, or `gh api --input -` with nothing piped in. Such a command silently swallows the rest of the script and still exits 0. Piping into a command, as in `jq … | gh api --input -`, is fine.
@@ -140,13 +140,11 @@ gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input "$dir/payload.json
 REVIEW_SNIPPET_END
 ```
 
-If it prints `head moved: nothing sent`, tell the user the PR changed during the review, then carry on:
-1. Review the new commits (workflow step 2).
-2. Place the findings again (workflow step 3).
-3. Replace `<headRefOid>` with the new head, and run the snippet again.
+If it prints `head moved: nothing sent`, tell the user the PR changed during the review, review the new commits (workflow step 2), place the findings again (workflow step 3), replace `<headRefOid>` with the new head, and run the snippet again.
 
 #### Errors
 
+- **Splitting the snippet:** `set -e`, the subshell and `$run` don't carry over between Bash calls, so keep the snippet in one call, or check each step's exit status yourself and use the printed `marker:` value.
 - **`Can not approve your own pull request`** (422): "Choose the event" should have prevented this. Send it again with `COMMENT` and the approve note at the top of the body.
 - **Line or path errors** (422, such as "Line could not be resolved", "Path could not be resolved", or "must be part of the diff"):
   1. Check every inline comment against step 3 again.
