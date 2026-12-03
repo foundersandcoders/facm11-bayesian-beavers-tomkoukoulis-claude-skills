@@ -1,0 +1,78 @@
+---
+name: post-github-issues
+description: Post one or more issues to a GitHub repository from a list the user gives, or from findings a review produced, after checking for duplicates and using only labels the repo already has. Use when the user asks to post, file, or open issues on GitHub for problems or suggestions, for example "post these as issues" or "turn these findings into issues".
+---
+
+# Post GitHub Issues
+
+## Objective
+
+Create one GitHub issue per problem or suggestion, with a clear title, what is wrong, and what to change, and report the links. Don't create an issue that already exists.
+
+## Rules
+
+- **Check for duplicates first.** Search the repo's issues, open and closed, for each title before creating anything. If one covers the same problem, don't create another: report its number and ask the user what to do.
+- **Use only labels the repo already has.** Check them with `gh label list`. Don't invent a label, and leave a label off when none fits.
+- **Never close, edit or comment on an existing issue** unless the user asks for that issue by number.
+- **Don't assign people** unless the user names them.
+- **Say where each finding came from.** Put the source in the body, such as the review and PR number.
+
+## Workflow
+
+### 1. Identify the repo and the issues
+
+- Accept the repo as `<owner>/<repo>`. If the user doesn't give one, use the current directory's repo: `gh repo view --json nameWithOwner --jq .nameWithOwner`.
+- Write each issue as: a short title, the problem, and the proposed change. One problem per issue.
+- If a finding is only a question, or the user hasn't said what to change, ask before posting.
+
+### 2. Check for duplicates
+
+For each title, search open and closed issues:
+
+```bash
+gh issue list --repo <owner>/<repo> --state all --search "<key words> in:title" --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'
+```
+
+If a result covers the same problem, don't create that issue. Report the existing number and continue with the rest.
+
+### 3. Check the labels
+
+```bash
+gh label list --repo <owner>/<repo> --limit 100 --json name --jq '.[].name'
+```
+
+Pick a label only from that list. Use `bug` for something that is wrong, and `enhancement` for a suggested change, when the repo has them.
+
+### 4. Create each issue
+
+Write the body with a quoted heredoc, so backticks, `$` and quotes stay as plain text. Use a delimiter that can't appear in the text:
+
+```bash
+gh issue create --repo <owner>/<repo> --title "<title>" --label "<label>" --body-file - <<'ISSUE_END_<random>'
+**Problem:** <what is wrong, with path:line where it applies>
+
+**Proposed change:** <what to change>
+
+<Source line, for example: Found while reviewing PR #14 with `review-github-pr`.>
+ISSUE_END_<random>
+```
+
+Don't use `EOF`. If the text contains a line equal to the delimiter, rename the delimiter.
+
+**Many issues:** a run that creates more than a few issues can pass the Bash time limit. Run the loop in the background, tell the user it has started, and report when it finishes.
+
+### 5. Verify
+
+For each issue created, check it:
+
+```bash
+gh issue view <n> --repo <owner>/<repo> --json number,title,state,labels --jq '{number, title, state, labels: [.labels[].name]}'
+```
+
+Check that the title and labels are the ones you sent.
+
+### 6. Report
+
+- Each issue created, with its number, title and link.
+- Each finding skipped as a duplicate, with the existing issue number.
+- Anything you did not create, and why.
