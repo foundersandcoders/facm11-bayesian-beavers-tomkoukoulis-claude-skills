@@ -11,14 +11,14 @@ Write one handoff note that a new session can act on without reading this conver
 
 ## Output
 
-Write a handoff note under 300 words, with the sections below in this order. Each section has a word budget. The budgets total 275, and the first-command budget includes its code block, so with headings the note stays under 300 words.
+Write a handoff note under 300 words, with the sections below in this order. Each section has a word budget. The budgets total 275. The first-command budget includes its code block, or for `none` its one-line explanation, so with the six headings (14 words) the note stays under 300 words.
 
 1. **Goal** (30 words max): what the user wants done, in one or two sentences.
-2. **Decisions and reasons** (70 words max): each decision that was in doubt, with its reason. Skip decisions that were never in doubt. Give a reason only when it stops a dead end from being repeated; otherwise state the decision alone.
+2. **Decisions and reasons** (70 words max): each decision that was in doubt. Skip decisions that were never in doubt. Give a reason only when it stops a dead end from being repeated; otherwise state the decision alone.
 3. **Files changed** (50 words max): paths only, one per line, preceded by the branch or worktree name and path if the work lives in one. No contents, no diffs. If no files changed (analysis or review), write `none` as the only path line.
 4. **Done and verified** (60 words max): what is finished, and how you checked it (the test, build, or read-through you ran). Say "not verified" if you did not check.
 5. **Left to do** (50 words max): what remains, in the order it should be done.
-6. **First command** (15 words max, code block included): the single command to run next, in a code block. If nothing is left, write `none` in place of the code block and say in one line why the work is complete or blocked.
+6. **First command** (15 words max, counting the code block, or for `none` the one-line explanation): the single command to run next, in a code block. If nothing is left, write `none` in place of the code block and say in one line why the work is complete or blocked.
 
 ## Rules
 
