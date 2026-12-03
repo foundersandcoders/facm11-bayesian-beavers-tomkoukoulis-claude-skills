@@ -33,6 +33,14 @@ For each title, search open and closed issues:
 gh issue list --repo <owner>/<repo> --state all --search "<key words> in:title" --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'
 ```
 
+GitHub search can lag behind new issues, so an issue created a moment earlier may not show up in it. Also list the recent issues, which is not a search, and read their titles yourself:
+
+```bash
+gh issue list --repo <owner>/<repo> --state all --limit 100 --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'
+```
+
+Do this even when the search finds nothing.
+
 If a result covers the same problem, don't create that issue. Report the existing number and continue with the rest.
 
 ### 3. Check the labels
