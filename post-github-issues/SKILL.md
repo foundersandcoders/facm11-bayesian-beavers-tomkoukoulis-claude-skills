@@ -36,7 +36,7 @@ gh issue list --repo <owner>/<repo> --state all --search "<key words> in:title,b
 
 Compare by meaning, not exact wording. An existing issue can describe the same problem in different words, so judge each result by what it is about, not by whether its title matches the title you wrote.
 
-GitHub search can lag behind new issues, so an issue created a moment earlier may not show up in it. So also check the full list of issues, open and closed, which is not a search. Fetch that list once per run, before the first title, and save it to a named file; every title is checked against that file. Each line holds the number, state, title and the first non-empty line of the body that is not a Markdown heading or an HTML comment (trimmed to 200 characters), so a duplicate filed under a different title can still be matched by meaning. That snippet is only a hint, since many issues share template text: the match is still by meaning. `gh issue list --limit` stops at its limit, so page through the API instead (it skips pull requests):
+GitHub search can lag behind new issues, so an issue created a moment earlier may not show up in it. So also check the full list of issues, open and closed, which is not a search. Fetch that list once per run, before the first title, and save it to a named file; every title is checked against that file. Each line holds the number, state, title and the first non-empty line of the body that is not inside an HTML comment (a comment runs from `<!--` to `-->`, and all its lines are skipped) and is not a Markdown heading (a line starting with `#` and a space), trimmed to 200 characters, so a duplicate filed under a different title can still be matched by meaning. That snippet is only a hint, since many issues share template text: the match is still by meaning. `gh issue list --limit` stops at its limit, so page through the API instead (it skips pull requests):
 
 ```bash
 issues_file=""
@@ -45,7 +45,7 @@ if [ -n "$CLAUDE_JOB_DIR" ] && mkdir -p "$CLAUDE_JOB_DIR/tmp"; then
 else
   issues_file=$(mktemp) || { echo "Could not create a file for the issue list; stop the run and create no issues." >&2; exit 1; }
 fi
-if ! gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq '.[] | select(has("pull_request") | not) | "#\(.number) \(.state) \(.title) | \((.body // "") | split("\n") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != "" and (startswith("#") | not) and (startswith("<!--") | not))) | (.[0] // "") | .[0:200])"' > "$issues_file"; then
+if ! gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq '.[] | select(has("pull_request") | not) | "#\(.number) \(.state) \(.title) | \((.body // "") | split("\n") | map(gsub("^\\s+|\\s+$"; "")) | reduce .[] as $l ({in_comment: false, lines: []}; if .in_comment then (if ($l | contains("-->")) then .in_comment = false else . end) elif ($l | startswith("<!--")) then (if ($l | contains("-->")) then . else .in_comment = true end) else .lines += [$l] end) | .lines | map(select(. != "" and (test("^#+ ") | not))) | (.[0] // "") | .[0:200])"' > "$issues_file"; then
   echo "Fetching the issue list failed; stop the duplicate check and create no issues." >&2
   exit 1
 fi
@@ -129,8 +129,10 @@ Check that the title and labels are the ones you sent.
 
 ### 6. Report
 
+First make sure the create loop has exited. In a foreground run that is when the loop ends. For a background run, wait until the background job has exited (whether it finished or stopped early) before reporting or deleting anything. Never delete the saved-URLs file while the loop can still append to it, or the record of created issues is lost.
+
 - Each issue created, with its number, title and link: read them from the saved-URLs file at `<saved-URLs path>` (written in step 4).
 - Each finding skipped as a duplicate, with the existing issue number.
 - Anything you did not create, and why.
 
-Then, after the report, delete the issue-list file from step 2 and the saved-URLs file from step 4 with `rm -f "<issue-list path>"` and `rm -f "<saved-URLs path>"`, whether the run finished or stopped early. This also removes the `mktemp` fallback files, which would otherwise stay in `/tmp`.
+Then, after the report and only once the loop has exited, delete the issue-list file from step 2 and the saved-URLs file from step 4 with `rm -f "<issue-list path>"` and `rm -f "<saved-URLs path>"`. This runs whether the run finished or stopped early, and it also removes the `mktemp` fallback files, which would otherwise stay in `/tmp`.
