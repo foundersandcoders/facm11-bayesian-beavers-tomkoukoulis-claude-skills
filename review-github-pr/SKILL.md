@@ -77,14 +77,14 @@ Keep it short:
 1. `<path>:<line>`: <one line>  (marked "(inline)" when there is an inline comment)
 
 **Non-blocking**
-- `<path>:<line>`: <one line>  (inline)
+- `<path>:<line>`: <one line>  (marked "(inline)" when there is an inline comment)
 
 **Not checked:** <anything you didn't run or verify, for example "did not run the Docker build">
 ```
 
 Leave out empty sections. Don't repeat the whole inline comment in the body: a one-line pointer is enough.
 
-Before submitting, check every finding in the body. If its `path:line` is commentable (step 3), it must be marked "(inline)" and have its inline comment. A submitted review can't take more comments, so a finding missed here stays body-only.
+Before submitting, check every finding in the body. If its `path:line` is commentable (step 3), make it an inline comment, and mark it "(inline)" as the template above says. A submitted review can't take more comments, so a finding missed here stays body-only.
 
 ### 5. Submit
 
