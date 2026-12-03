@@ -13,6 +13,7 @@ Close the review threads whose findings are fixed, so the PR's Conversation tab 
 
 - **Check each thread against the code on the pushed commit before resolving it.** Read the current code at the thread's path and line on that commit. Don't resolve on a fix agent's word alone, and don't resolve because a thread is marked outdated: outdated only means its line moved.
 - **Resolve only what you checked.** If a thread is not fixed, or you are not sure, leave it open and say why.
+- **A fix in another PR doesn't count.** Only a fix on this PR's pushed head makes a thread fixed. If the fix is in another PR, or on a branch not merged into this PR's head, leave the thread open and name where the fix is.
 - **Don't resolve a thread that is deliberately not changed** unless the user agrees. Reply with the reason, then ask.
 - **Don't change code, don't push, don't unresolve, and don't post reviews.** This skill only replies to threads and resolves them.
 
