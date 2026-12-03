@@ -111,3 +111,5 @@ Check that the title and labels are the ones you sent.
 - Each issue created, with its number, title and link (the URL saved in step 4).
 - Each finding skipped as a duplicate, with the existing issue number.
 - Anything you did not create, and why.
+
+Then delete the issue-list file from step 2 with `rm -f <path>`, whether the run finished or stopped early. This also removes the `mktemp` fallback file, which would otherwise stay in `/tmp`.
