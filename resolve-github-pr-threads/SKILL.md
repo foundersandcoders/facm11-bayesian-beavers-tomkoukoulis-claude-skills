@@ -47,7 +47,7 @@ query($owner: String!, $repo: String!, $number: Int!, $after: String) {
 }'
 ```
 
-The first page takes no `after`. While `hasNextPage` is true, run the same command again with `-F after=<endCursor>` from the last page. Append each page's output to `/tmp/pr<n>-pages.jsonl` (`>> /tmp/pr<n>-pages.jsonl`). Shell variables don't carry between Bash calls, so the file is how the pages reach later steps. When every page is in, keep the unresolved threads:
+The first page takes no `after`. While `hasNextPage` is true, run the same command again with `-F after=<endCursor>` from the last page. Write the first page to `/tmp/pr<n>-pages.jsonl` with `>`, which clears any pages left by an earlier run on the same PR, and append each later page with `>>`. Shell variables don't carry between Bash calls, so the file is how the pages reach later steps. When every page is in, keep the unresolved threads:
 
 ```bash
 jq -s '[.[].data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)]' /tmp/pr<n>-pages.jsonl > /tmp/pr<n>-open.json
