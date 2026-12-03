@@ -36,7 +36,7 @@ gh issue list --repo <owner>/<repo> --state all --search "<key words> in:title,b
 
 Compare by meaning, not exact wording. An existing issue can describe the same problem in different words, so judge each result by what it is about, not by whether its title matches the title you wrote.
 
-GitHub search can lag behind new issues, so an issue created a moment earlier may not show up in it. So also check the full list of issues, open and closed, which is not a search. Fetch that list once per run, before the first title, and save it to a named file; every title is checked against that file. Each line holds the number, state, title and the first line of the body (trimmed to 200 characters), so a duplicate filed under a different title can still be matched by meaning. `gh issue list --limit` stops at its limit, so page through the API instead (it skips pull requests):
+GitHub search can lag behind new issues, so an issue created a moment earlier may not show up in it. So also check the full list of issues, open and closed, which is not a search. Fetch that list once per run, before the first title, and save it to a named file; every title is checked against that file. Each line holds the number, state, title and the first non-empty line of the body that is not a Markdown heading or an HTML comment (trimmed to 200 characters), so a duplicate filed under a different title can still be matched by meaning. That snippet is only a hint, since many issues share template text: the match is still by meaning. `gh issue list --limit` stops at its limit, so page through the API instead (it skips pull requests):
 
 ```bash
 issues_file=""
@@ -45,7 +45,7 @@ if [ -n "$CLAUDE_JOB_DIR" ] && mkdir -p "$CLAUDE_JOB_DIR/tmp"; then
 else
   issues_file=$(mktemp) || { echo "Could not create a file for the issue list; stop the run and create no issues." >&2; exit 1; }
 fi
-if ! gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq '.[] | select(has("pull_request") | not) | "#\(.number) \(.state) \(.title) | \((.body // "") | split("\n") | (.[0] // "") | gsub("^\\s+|\\s+$"; "") | .[0:200])"' > "$issues_file"; then
+if ! gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq '.[] | select(has("pull_request") | not) | "#\(.number) \(.state) \(.title) | \((.body // "") | split("\n") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != "" and (startswith("#") | not) and (startswith("<!--") | not))) | (.[0] // "") | .[0:200])"' > "$issues_file"; then
   echo "Fetching the issue list failed; stop the duplicate check and create no issues." >&2
   exit 1
 fi
