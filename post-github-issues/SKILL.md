@@ -51,7 +51,7 @@ fi
 echo "$issues_file"
 ```
 
-The command prints the file's path. Use that path in every later check, for example `grep -i "<key words>" <path printed above>`, and compare by meaning as in the search above.
+The command prints the file's path. Use that path in every later check. As a rough filter, grep for each key word separately, so word order and phrasing don't matter, for example `grep -i -F -e "<word1>" -e "<word2>" <path printed above>`. Then compare the matches by meaning as in the search above.
 
 If the fetch fails, the duplicate check has not run. Don't continue to step 3 or create any issue until the list is fetched successfully. An empty list is a successful fetch: the repo has no issues yet (or only pull requests), so no duplicate exists and the run continues.
 
@@ -92,9 +92,19 @@ ISSUE_END_<random>
 
 For each issue, replace `<random>` with 8 hex digits from `od -An -N4 -tx4 /dev/urandom | tr -d ' '` (as `review-github-pr` does), and use the same value on the opening and closing lines. Don't use `EOF`. If the text contains a line equal to the delimiter, pick another value.
 
-Save the URL that `gh issue create` prints, with the issue's number and title, for the report in step 6.
+Save each URL that `gh issue create` prints, with its title, in the saved-URLs file `$urls_file` for the report in step 6. Set `urls_file` once, before the first issue is created, with the same rule as the issue-list file in step 2:
 
-**Many issues:** a run that creates more than a few issues can pass the Bash time limit. Run the loop in the background, tell the user it has started, and report when it finishes. Keep the saved URLs in a file so the background run can still report them.
+```bash
+if [ -n "$CLAUDE_JOB_DIR" ] && mkdir -p "$CLAUDE_JOB_DIR/tmp"; then
+  urls_file="$CLAUDE_JOB_DIR/tmp/created-issues.txt"
+else
+  urls_file=$(mktemp) || { echo "Could not create a file for the saved URLs; stop the run and create no issues." >&2; exit 1; }
+fi
+```
+
+After each `gh issue create` succeeds, append its line: `echo "<url> <title>" >> "$urls_file"`.
+
+**Many issues:** a run that creates more than a few issues can pass the Bash time limit. Run the loop in the background, tell the user it has started, and report when it finishes. The background run can still report the issues it created from `$urls_file`.
 
 ### 5. Verify
 
@@ -108,8 +118,8 @@ Check that the title and labels are the ones you sent.
 
 ### 6. Report
 
-- Each issue created, with its number, title and link (the URL saved in step 4).
+- Each issue created, with its number, title and link: read them from the saved-URLs file `$urls_file` (written in step 4).
 - Each finding skipped as a duplicate, with the existing issue number.
 - Anything you did not create, and why.
 
-Then delete the issue-list file from step 2 with `rm -f <path>`, whether the run finished or stopped early. This also removes the `mktemp` fallback file, which would otherwise stay in `/tmp`.
+Then, after the report, delete the issue-list file from step 2 and the saved-URLs file from step 4 with `rm -f <issue-list path>` and `rm -f "$urls_file"`, whether the run finished or stopped early. This also removes the `mktemp` fallback files, which would otherwise stay in `/tmp`.
