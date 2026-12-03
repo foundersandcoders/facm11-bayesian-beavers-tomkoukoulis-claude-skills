@@ -30,14 +30,20 @@ Create one GitHub issue per problem or suggestion, with a clear title, what is w
 For each title, search open and closed issues:
 
 ```bash
-gh issue list --repo <owner>/<repo> --state all --search "<key words> in:title" --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'
+gh issue list --repo <owner>/<repo> --state all --search "<key words> in:title,body" --json number,title,state --jq '.[] | "#\(.number) \(.state) \(.title)"'
 ```
 
-GitHub search can lag behind new issues, so an issue created a moment earlier may not show up in it. So also check the full list of issues, open and closed, which is not a search. Fetch that list once per run, before the first title, and save it to a temporary file; every title is checked against that file. `gh issue list --limit` stops at its limit, so page through the API instead (it skips pull requests):
+Compare by meaning, not exact wording. An existing issue can describe the same problem in different words, so judge each result by what it is about, not by whether its title matches the title you wrote.
+
+GitHub search can lag behind new issues, so an issue created a moment earlier may not show up in it. So also check the full list of issues, open and closed, which is not a search. Fetch that list once per run, before the first title, and save it to a named file; every title is checked against that file. `gh issue list --limit` stops at its limit, so page through the API instead (it skips pull requests):
 
 ```bash
-gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq '.[] | select(has("pull_request") | not) | "#\(.number) \(.state) \(.title)"'
+if [ -n "$CLAUDE_JOB_DIR" ]; then mkdir -p "$CLAUDE_JOB_DIR/tmp" && issues_file="$CLAUDE_JOB_DIR/tmp/existing-issues.txt"; else issues_file=$(mktemp); fi
+gh api --paginate "repos/<owner>/<repo>/issues?state=all&per_page=100" --jq '.[] | select(has("pull_request") | not) | "#\(.number) \(.state) \(.title)"' > "$issues_file"
+echo "$issues_file"
 ```
+
+The command prints the file's path. Use that path in every later check, for example `grep -i "<key words>" <path printed above>`, and compare by meaning as in the search above.
 
 Do this even when the search finds nothing. Also check each title against the titles created earlier in this run, so two findings that describe the same problem in one batch don't both get created.
 
@@ -57,12 +63,15 @@ Pick a label only from that list. Use `bug` for something that is wrong, and `en
 
 Set the title and write the body with quoted heredocs, so backticks, `$` and quotes stay as plain text. The title is one line:
 
+Pass `--label` only when a label from step 3 fits. Set `label_args=(--label "<label>")` for that label, or `label_args=()` when none fits, so the issue is created with no label:
+
 ```bash
 title=$(cat <<'TITLE_END'
 <title>
 TITLE_END
 )
-gh issue create --repo <owner>/<repo> --title "$title" --label "<label>" --body-file - <<'ISSUE_END_<random>'
+label_args=(--label "<label>")   # or label_args=() when no label from step 3 fits
+gh issue create --repo <owner>/<repo> --title "$title" "${label_args[@]}" --body-file - <<'ISSUE_END_<random>'
 **Problem:** <what is wrong, with path:line where it applies>
 
 **Proposed change:** <what to change>
