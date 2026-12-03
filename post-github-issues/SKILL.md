@@ -92,7 +92,7 @@ ISSUE_END_<random>
 
 For each issue, replace `<random>` with 8 hex digits from `od -An -N4 -tx4 /dev/urandom | tr -d ' '` (as `review-github-pr` does), and use the same value on the opening and closing lines. Don't use `EOF`. If the text contains a line equal to the delimiter, pick another value.
 
-Save each URL that `gh issue create` prints, with its title, in the saved-URLs file `$urls_file` for the report in step 6. Set `urls_file` once, before the first issue is created, with the same rule as the issue-list file in step 2:
+Save each URL that `gh issue create` prints, with its title, in the saved-URLs file for the report in step 6. Set `urls_file` once, before the first issue is created, with the same rule as the issue-list file in step 2:
 
 ```bash
 if [ -n "$CLAUDE_JOB_DIR" ] && mkdir -p "$CLAUDE_JOB_DIR/tmp"; then
@@ -100,11 +100,14 @@ if [ -n "$CLAUDE_JOB_DIR" ] && mkdir -p "$CLAUDE_JOB_DIR/tmp"; then
 else
   urls_file=$(mktemp) || { echo "Could not create a file for the saved URLs; stop the run and create no issues." >&2; exit 1; }
 fi
+echo "$urls_file"
 ```
 
-After each `gh issue create` succeeds, append its line: `echo "<url> <title>" >> "$urls_file"`.
+The command prints the saved-URLs file's path. Shell variables don't carry over between Bash calls, so copy that literal path into the append, the report and the cleanup, in place of `<saved-URLs path>`. Don't rely on `$urls_file` in a later call.
 
-**Many issues:** a run that creates more than a few issues can pass the Bash time limit. Run the loop in the background, tell the user it has started, and report when it finishes. The background run can still report the issues it created from `$urls_file`.
+After each `gh issue create` succeeds, append its line: `echo "<url> <title>" >> "<saved-URLs path>"`.
+
+**Many issues:** a run that creates more than a few issues can pass the Bash time limit. Run the loop in the background, tell the user it has started, and report when it finishes. The background run can still report the issues it created from the saved-URLs file at `<saved-URLs path>`.
 
 ### 5. Verify
 
@@ -118,8 +121,8 @@ Check that the title and labels are the ones you sent.
 
 ### 6. Report
 
-- Each issue created, with its number, title and link: read them from the saved-URLs file `$urls_file` (written in step 4).
+- Each issue created, with its number, title and link: read them from the saved-URLs file at `<saved-URLs path>` (written in step 4).
 - Each finding skipped as a duplicate, with the existing issue number.
 - Anything you did not create, and why.
 
-Then, after the report, delete the issue-list file from step 2 and the saved-URLs file from step 4 with `rm -f <issue-list path>` and `rm -f "$urls_file"`, whether the run finished or stopped early. This also removes the `mktemp` fallback files, which would otherwise stay in `/tmp`.
+Then, after the report, delete the issue-list file from step 2 and the saved-URLs file from step 4 with `rm -f <issue-list path>` and `rm -f <saved-URLs path>`, whether the run finished or stopped early. This also removes the `mktemp` fallback files, which would otherwise stay in `/tmp`.
