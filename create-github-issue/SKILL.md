@@ -1,9 +1,9 @@
 ---
-name: post-github-issues
-description: Post one or more issues to a GitHub repository from a list the user gives, or from findings a review produced, after checking for duplicates and using only labels the repo already has. Use when the user asks to post, file, or open issues on GitHub for problems or suggestions, for example "post these as issues" or "turn these findings into issues".
+name: create-github-issue
+description: Create one or more issues in a GitHub repository from a list the user gives, or from findings a review produced, after checking for duplicates and using only labels the repo already has. Use when the user asks to create, post, file, or open issues on GitHub for problems or suggestions, for example "create these as issues", "post these as issues" or "turn these findings into issues".
 ---
 
-# Post GitHub Issues
+# Create GitHub Issues
 
 ## Objective
 
@@ -11,6 +11,7 @@ Create one GitHub issue per problem or suggestion, with a clear title, what is w
 
 ## Rules
 
+- **Start every title with the affected package.** Each title begins with `(Affects: <package-name>)`, where `<package-name>` is the name of the package in the code the issue affects, as its manifest names it (for example the `name` in `package.json` or `pyproject.toml`). If the issue affects several packages, list them separated by commas. If the code is in no named package, use the top-level folder that holds it.
 - **Check for duplicates first.** For each title, run both checks in step 2 before creating anything: search the repo's open and closed issues, and check the full list of issues. If either covers the same problem, don't create another: skip it, report its number, and create the rest.
 - **Use only labels the repo already has.** Check them in step 3. Don't invent a label, and leave a label off when none fits.
 - **Never close, edit or comment on an existing issue** unless the user asks for that issue by number.
@@ -23,7 +24,7 @@ Create one GitHub issue per problem or suggestion, with a clear title, what is w
 ### 1. Identify the repo and the issues
 
 - Accept the repo as `<owner>/<repo>`. If the user doesn't give one, use the current directory's repo: `gh repo view --json nameWithOwner --jq .nameWithOwner`.
-- Write each issue as: a short title, the problem, and the proposed change. One problem per issue.
+- Write each issue as: a short title starting with `(Affects: <package-name>)`, the problem, and the proposed change. One problem per issue.
 - If a finding is only a question, or the user hasn't said what to change, ask before posting.
 
 ### 2. Check for duplicates
@@ -87,13 +88,13 @@ echo "$urls_file"
 
 The command empties the saved-URLs file, so URLs left by an earlier run are not reported in this one, and prints its path. Shell variables don't carry over between Bash calls, so copy that literal path into the append, the report and the cleanup, in place of `<saved-URLs path>`. Don't rely on `$urls_file` in a later call.
 
-For each issue, set the title and write the body with quoted heredocs, so backticks, `$` and quotes stay as plain text. The title is one line:
+For each issue, set the title and write the body with quoted heredocs, so backticks, `$` and quotes stay as plain text. The title is one line, starting with `(Affects: <package-name>)`, for example `(Affects: api/) Session expiry is not checked on reconnect`:
 
 Pass `--label` only when a label from step 3 fits. Set `label_args=(--label "<label>")` for that label, or `label_args=()` when none fits, so the issue is created with no label:
 
 ```bash
 title=$(cat <<'TITLE_END'
-<title>
+(Affects: <package-name>) <title>
 TITLE_END
 )
 label_args=(--label "<label>")   # or label_args=() when no label from step 3 fits
