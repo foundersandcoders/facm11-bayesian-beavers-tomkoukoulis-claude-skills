@@ -1,9 +1,9 @@
 ---
-name: post-github-issues
-description: Post one or more issues to a GitHub repository from a list the user gives, or from findings a review produced, after checking for duplicates and using only labels the repo already has. Use when the user asks to post, file, or open issues on GitHub for problems or suggestions, for example "post these as issues" or "turn these findings into issues".
+name: create-github-issue
+description: Create one or more issues in a GitHub repository from a list the user gives, or from findings a review produced, after checking for duplicates and using only labels the repo already has. Use when the user asks to create, post, file, or open issues on GitHub for problems or suggestions, for example "create these as issues", "post these as issues" or "turn these findings into issues".
 ---
 
-# Post GitHub Issues
+# Create GitHub Issues
 
 ## Objective
 
@@ -11,6 +11,7 @@ Create one GitHub issue per problem or suggestion, with a clear title, what is w
 
 ## Rules
 
+- **Start every title with the affected package.** Each title begins with `(Affects: <package-name>)`, where `<package-name>` is the package the issue affects, written as its folder with a trailing slash, for example `api/`. If the issue affects several packages, list them separated by commas.
 - **Check for duplicates first.** For each title, run both checks in step 2 before creating anything: search the repo's open and closed issues, and check the full list of issues. If either covers the same problem, don't create another: skip it, report its number, and create the rest.
 - **Use only labels the repo already has.** Check them in step 3. Don't invent a label, and leave a label off when none fits.
 - **Never close, edit or comment on an existing issue** unless the user asks for that issue by number.
@@ -87,15 +88,17 @@ echo "$urls_file"
 
 The command empties the saved-URLs file, so URLs left by an earlier run are not reported in this one, and prints its path. Shell variables don't carry over between Bash calls, so copy that literal path into the append, the report and the cleanup, in place of `<saved-URLs path>`. Don't rely on `$urls_file` in a later call.
 
-For each issue, set the title and write the body with quoted heredocs, so backticks, `$` and quotes stay as plain text. The title is one line:
+For each issue, set the title and write the body with quoted heredocs, so backticks, `$` and quotes stay as plain text. The title is one line, for example `(Affects: api/) Session expiry is not checked on reconnect`:
 
 Pass `--label` only when a label from step 3 fits. Set `label_args=(--label "<label>")` for that label, or `label_args=()` when none fits, so the issue is created with no label:
 
 ```bash
+package="<package-name>"   # replace with the package, for example api/
 title=$(cat <<'TITLE_END'
 <title>
 TITLE_END
 )
+title="(Affects: $package) $title"
 label_args=(--label "<label>")   # or label_args=() when no label from step 3 fits
 gh issue create --repo <owner>/<repo> --title "$title" "${label_args[@]}" --body-file - <<'ISSUE_END_<random>'
 **Problem:** <what is wrong, with path:line where it applies>
