@@ -93,10 +93,12 @@ For each issue, set the title and write the body with quoted heredocs, so backti
 Pass `--label` only when a label from step 3 fits. Set `label_args=(--label "<label>")` for that label, or `label_args=()` when none fits, so the issue is created with no label:
 
 ```bash
+package="<package-name>"   # replace with the package, for example api/
 title=$(cat <<'TITLE_END'
-(Affects: <package-name>) <title>
+<title>
 TITLE_END
 )
+title="(Affects: $package) $title"
 label_args=(--label "<label>")   # or label_args=() when no label from step 3 fits
 gh issue create --repo <owner>/<repo> --title "$title" "${label_args[@]}" --body-file - <<'ISSUE_END_<random>'
 **Problem:** <what is wrong, with path:line where it applies>
